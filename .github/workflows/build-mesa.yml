@@ -122,46 +122,9 @@ jobs:
       shell: pwsh
       run: |
         cd mesa
-        $patchContent = @"
---- a/src/util/u_debug_symbol.c
-+++ b/src/util/u_debug_symbol.c
-@@ -55,6 +55,7 @@ static FARPROC WINAPI
- 
- 
- #define DBGHELP_DISPATCH(_name, _ret_type, _ret_default, _arg_types, _arg_names)     static _ret_type WINAPI     j_##_name _arg_types     {        typedef BOOL (WINAPI *PFN) _arg_types;        static PFN pfn = NULL;        if (!pfn) {           pfn = (PFN) getDbgHelpProcAddress(#_name);           if (!pfn) {              return _ret_default;           }        }        return pfn _arg_names;     }
- 
-+#ifndef _GAMING_XBOX
- DBGHELP_DISPATCH(SymInitialize,
-                  BOOL, 0,
-                  (HANDLE hProcess, PSTR UserSearchPath, BOOL fInvadeProcess),
-@@ -64,6 +65,7 @@ DBGHELP_DISPATCH(SymInitialize,
-                  (hProcess, UserSearchPath, fInvadeProcess))
- 
- DBGHELP_DISPATCH(SymSetOptions,
-                  DWORD, false,
-                  (DWORD SymOptions),
-                  (SymOptions))
- 
- #ifndef _GAMING_XBOX
- DBGHELP_DISPATCH(SymFromAddr,
-                  BOOL, false,
-                  (HANDLE hProcess, DWORD64 Address, PDWORD64 Displacement, PSYMBOL_INFO Symbol),
-                  (hProcess, Address, Displacement, Symbol))
- #endif
- 
- DBGHELP_DISPATCH(SymGetLineFromAddr64,
-                  BOOL, false,
-                  (HANDLE hProcess, DWORD64 dwAddr, PDWORD pdwDisplacement, PIMAGEHLP_LINE64 Line),
-                  (hProcess, dwAddr, pdwDisplacement, Line))
- 
- DBGHELP_DISPATCH(SymCleanup, BOOL, false, (HANDLE hProcess), (hProcess))
- 
-+#endif /* _GAMING_XBOX */
- 
- 
- #undef DBGHELP_DISPATCH
-"@
-        Set-Content -Path uwp_debug_symbol.patch -Value $patchContent -Encoding utf8
+        $b64 = "LS0tIGEvc3JjL3V0aWwvdV9kZWJ1Z19zeW1ib2wuYworKysgYi9zcmMvdXRpbC91X2RlYnVnX3N5bWJvbC5jCkBAIC01NSw2ICs1NSw3IEBAIHN0YXRpYyBGQVJQUk9DIFdJTkFQSQogCiAKICNkZWZpbmUgREJHSEVMUF9ESVNQQVRDSChfbmFtZSwgX3JldF90eXBlLCBfcmV0X2RlZmF1bHQsIF9hcmdfdHlwZXMsIF9hcmdfbmFtZXMpIFwKICAgIHN0YXRpYyBfcmV0X3R5cGUgV0lOQVBJIFwKICAgIGpfIyNfbmFtZSBfYXJnX3R5cGVzIFwKICAgIHsgXAogICAgICAgdHlwZWRlZiBCT09MIChXSU5BUEkgKlBGTikgX2FyZ190eXBlczsgXAogICAgICAgc3RhdGljIFBGTiBwZm4gPSBOVUxMOyBcCiAgICAgICBpZiAoIXBmbikgeyBcCiAgICAgICAgICBwZm4gPSAoUEZOKSBnZXREYmdIZWxwUHJvY0FkZHJlc3MoI19uYW1lKTsgXAogICAgICAgICAgaWYgKCFwZm4pIHsgXAogICAgICAgICAgICAgcmV0dXJuIF9yZXRfZGVmYXVsdDsgXAogICAgICAgICAgfSBcCiAgICAgICB9IFwKICAgICAgIHJldHVybiBwZm4gX2FyZ19uYW1lczsgXAogICAgfQogCisjaWZuZGVmIF9HQU1JTkdfWEJPWAogREJHSEVMUF9ESVNQQVRDSChTeW1Jbml0aWFsaXplLAogICAgICAgICAgICAgICAgICBCT09MLCAwLAogICAgICAgICAgICAgICAgICAoSEFORExFIGhQcm9jZXNzLCBQU1RSIFVzZXJTZWFyY2hQYXRoLCBCT09MIGZJbnZhZGVQcm9jZXNzKSwKQEAgLTY0LDYgKzY1LDcgQEAgREJHSEVMUF9ESVNQQVRDSChTeW1Jbml0aWFsaXplLAogICAgICAgICAgICAgICAgICAoaFByb2Nlc3MsIFVzZXJTZWFyY2hQYXRoLCBmSW52YWRlUHJvY2VzcykpCiAKIERCR0hFTFBfRElTUEFUQ0goU3ltU2V0T3B0aW9ucywKICAgICAgICAgICAgICAgICAgRFdPUkQsIGZhbHNlLAogICAgICAgICAgICAgICAgICAoRFdPUkQgU3ltT3B0aW9ucyksCiAgICAgICAgICAgICAgICAgIChTeW1PcHRpb25zKSkKIAogI2lmbmRlZiBfR0FNSU5HX1hCT1gKIERCR0hFTFBfRElTUEFUQ0hoU3ltRnJvbUFkZHIsCiAgICAgICAgICAgICAgICAgIEJPT0wsIGZhbHNlLAogICAgICAgICAgICAgICAgICAoSEFORExFIGhQcm9jZXNzLCBEV09SRDY0IEFkZHJlc3MsIFBEV09SRDY0IERpc3BsYWNlbWVudCwgUFNZTUJPTF9JTkZPIFN5bWJvbCksCiAgICAgICAgICAgICAgICAgIChoUHJvY2VzcywgQWRkcmVzcywgRGlzcGxhY2VtZW50LCBTeW1ib2wpKQogI2VuZGlmCiAKIERCR0hFTFBfRElTUEFUQ0hoU3ltR2V0TGluZUZyb21BZGRyNjQsCiAgICAgICAgICAgICAgICAgIEJPT0wsIGZhbHNlLAogICAgICAgICAgICAgICAgICAoSEFORExFIGhQcm9jZXNzLCBEV09SRDY0IGR3QWRkciwgUEDV09SRCZwZHdEaXNwbGFjZW1lbnQsIFBJTUFHRUhMUF9MSU5FNjQgTGluZSkKICAgICAgICAgICAgICAgICAgKGhQcm9jZXNzLCBkd0FkZHIsIHBkd0Rpc3BsYWNlbWVudCwgTGluZSkpCiAKIERCR0hFTFBfRElTUEFUQ0hoU3ltQ2xlYW51cCwgQk9PTCwgZmFsc2UsIChIQU5ETEUgaFByb2Nlc3MpLCAoaFByb2Nlc3MpKQogCisjZW5kaWYgLyogX0dBTUlOR19YQk9YICovCiAKIAogI3VuZGVmIERCR0hFTFBfRElTUEFUQ0gK"
+        $bytes = [Convert]::FromBase64String($b64)
+        [IO.File]::WriteAllBytes("uwp_debug_symbol.patch", $bytes)
         git apply uwp_debug_symbol.patch
         Write-Host "Patched u_debug_symbol.c for UWP"
 
