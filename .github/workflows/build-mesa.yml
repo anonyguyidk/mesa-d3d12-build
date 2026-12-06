@@ -126,10 +126,10 @@ jobs:
         $content = Get-Content $file -Raw
         
         # Add #ifndef _GAMING_XBOX before SymInitialize dispatch
-        $content = $content -replace 'DBGHELP_DISPATCH\\(SymInitialize,', '#ifndef _GAMING_XBOX`r`nDBGHELP_DISPATCH(SymInitialize,'
+        $content = $content.Replace('DBGHELP_DISPATCH(SymInitialize,', "#ifndef _GAMING_XBOX`r`nDBGHELP_DISPATCH(SymInitialize,")
         
         # Add #endif after SymCleanup dispatch (before #undef DBGHELP_DISPATCH)
-        $content = $content -replace 'DBGHELP_DISPATCH\\(SymCleanup, BOOL, false, \\(HANDLE hProcess\\), \\(hProcess\\))', 'DBGHELP_DISPATCH(SymCleanup, BOOL, false, (HANDLE hProcess), (hProcess))`r`n#endif /* _GAMING_XBOX */'
+        $content = $content.Replace('DBGHELP_DISPATCH(SymCleanup, BOOL, false, (HANDLE hProcess), (hProcess))', "DBGHELP_DISPATCH(SymCleanup, BOOL, false, (HANDLE hProcess), (hProcess))`r`n#endif /* _GAMING_XBOX */")
         
         Set-Content $file $content -Encoding utf8
         Write-Host "Patched u_debug_symbol.c for UWP"
