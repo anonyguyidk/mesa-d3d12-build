@@ -26,6 +26,12 @@ jobs:
     - name: Configure MSVC compiler
       uses: ilammy/msvc-dev-cmd@v1
 
+    - name: Install Flex and Bison
+      run: |
+        choco install winflexbison3 -y --no-progress
+        win_flex --version
+        win_bison --version
+
     - name: Install and configure LLVM
       run: |
         # Check common LLVM paths first
