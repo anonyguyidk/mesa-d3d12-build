@@ -20,7 +20,8 @@ jobs:
 
     - name: Install Meson and Ninja
       run: |
-        pip install meson ninja mako packaging
+        pip install meson ninja mako packaging pyyaml
+        python -c "import mako, packaging, yaml; print('Mesa Python dependencies verified')"
 
     - name: Configure MSVC compiler
       uses: ilammy/msvc-dev-cmd@v1
