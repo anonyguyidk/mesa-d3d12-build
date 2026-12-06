@@ -166,7 +166,7 @@ jobs:
           --prefix="C:\mesa-install" `
           -Dbuildtype=release `
           -Db_ndebug=true `
-          -Dplatforms=windows `
+          -Dplatforms=surfaceless `
           '-Dgallium-drivers=d3d12,llvmpipe' `
           -Dvulkan-drivers=microsoft-experimental `
           -Dllvm=enabled `
@@ -177,7 +177,9 @@ jobs:
           -Dopengl=true `
           -Degl=enabled `
           -Dzlib=enabled `
-          -Dzstd=disabled
+          -Dzstd=disabled `
+          -Dgallium-winsys-sw-gdi=disabled `
+          -Dglx=disabled
 
     - name: Build Mesa
       run: |
