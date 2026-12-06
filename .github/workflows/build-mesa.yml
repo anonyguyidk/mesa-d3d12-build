@@ -20,7 +20,7 @@ jobs:
 
     - name: Install Meson and Ninja
       run: |
-        pip install meson ninja
+        pip install meson ninja mako packaging
 
     - name: Configure MSVC compiler
       uses: ilammy/msvc-dev-cmd@v1
