@@ -122,61 +122,16 @@ jobs:
       shell: pwsh
       run: |
         cd mesa
-        $patchLines = @(
-          '--- a/src/util/u_debug_symbol.c'
-          '+++ b/src/util/u_debug_symbol.c'
-          '@@ -55,6 +55,7 @@ static FARPROC WINAPI'
-          ''
-          ''
-          '#define DBGHELP_DISPATCH(_name, _ret_type, _ret_default, _arg_types, _arg_names) \'
-          '   static _ret_type WINAPI \'
-          '   j_##_name _arg_types \'
-          '   { \'
-          '      typedef BOOL (WINAPI *PFN) _arg_types; \'
-          '      static PFN pfn = NULL; \'
-          '      if (!pfn) { \'
-          '         pfn = (PFN) getDbgHelpProcAddress(#_name); \'
-          '         if (!pfn) { \'
-          '            return _ret_default; \'
-          '         } \'
-          '      } \'
-          '      return pfn _arg_names; \'
-          '   }'
-          ''
-          '+#ifndef _GAMING_XBOX'
-          ' DBGHELP_DISPATCH(SymInitialize,'
-          '                  BOOL, 0,'
-          '                  (HANDLE hProcess, PSTR UserSearchPath, BOOL fInvadeProcess),'
-          '@@ -64,6 +65,7 @@ DBGHELP_DISPATCH(SymInitialize,'
-          '                  (hProcess, UserSearchPath, fInvadeProcess))'
-          ''
-          ' DBGHELP_DISPATCH(SymSetOptions,'
-          '                  DWORD, false,'
-          '                  (DWORD SymOptions),'
-          '                  (SymOptions))'
-          ''
-          ' #ifndef _GAMING_XBOX'
-          ' DBGHELP_DISPATCH(SymFromAddr,'
-          '                  BOOL, false,'
-          '                  (HANDLE hProcess, DWORD64 Address, PDWORD64 Displacement, PSYMBOL_INFO Symbol),'
-          '                  (hProcess, Address, Displacement, Symbol))'
-          ' #endif'
-          ''
-          ' DBGHELP_DISPATCH(SymGetLineFromAddr64,'
-          '                  BOOL, false,'
-          '                  (HANDLE hProcess, DWORD64 dwAddr, PDWORD pdwDisplacement, PIMAGEHLP_LINE64 Line),'
-          '                  (hProcess, dwAddr, pdwDisplacement, Line))'
-          ''
-          ' DBGHELP_DISPATCH(SymCleanup, BOOL, false, (HANDLE hProcess), (hProcess))'
-          ''
-          '+#endif /* _GAMING_XBOX */'
-          ''
-          ''
-          '#undef DBGHELP_DISPATCH'
-        )
-        $patchContent = $patchLines -join "`n"
-        Set-Content -Path uwp_debug_symbol.patch -Value $patchContent -Encoding utf8
-        git apply uwp_debug_symbol.patch
+        $file = "src\\util\\u_debug_symbol.c"
+        $content = Get-Content $file -Raw
+        
+        # Add #ifndef _GAMING_XBOX before SymInitialize dispatch
+        $content = $content -replace '(?s)(DBGHELP_DISPATCH\(SymInitialize,)', '#ifndef _GAMING_XBOX`r`n$1'
+        
+        # Add #endif after SymCleanup dispatch (before #undef DBGHELP_DISPATCH)
+        $content = $content -replace '(?s)(DBGHELP_DISPATCH\(SymCleanup, BOOL, false, \(HANDLE hProcess\), \(hProcess\)))', '$1`r`n#endif /* _GAMING_XBOX */'
+        
+        Set-Content $file $content -Encoding utf8
         Write-Host "Patched u_debug_symbol.c for UWP"
     - name: Create cross-compilation file for UWP
       run: |
