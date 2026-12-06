@@ -21,10 +21,10 @@ jobs:
       run: |
         pip install meson ninja
 
-    - name: Install LLVM (for shader compilation)
+    - name: Use existing LLVM (runner has 20.1.8)
       run: |
-        choco install llvm --version=18.1.0 -y
         echo "C:\Program Files\LLVM\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+        llvm-config --version
 
     - name: Download Mesa source
       run: |
