@@ -70,16 +70,30 @@ jobs:
         & "$llvmBin\llvm-config.exe" --version
 
     - name: Download Mesa source
-      timeout-minutes: 20
+      timeout-minutes: 10
       run: |
         $ErrorActionPreference = "Stop"
         $mesaVersion = "26.1.3"
         $mesaUrl = "https://archive.mesa3d.org/mesa-$mesaVersion.tar.xz"
-        curl.exe -fL --retry 5 --retry-all-errors --retry-delay 10 --connect-timeout 30 --max-time 900 -o mesa.tar.xz $mesaUrl
+        curl.exe -fL --retry 5 --retry-all-errors --retry-delay 10 --connect-timeout 30 --max-time 300 -o mesa.tar.xz $mesaUrl
         if ($LASTEXITCODE -ne 0) { throw "Mesa download failed with exit code $LASTEXITCODE" }
-        tar -xf mesa.tar.xz
-        if ($LASTEXITCODE -ne 0) { throw "Mesa extraction failed with exit code $LASTEXITCODE" }
+        Write-Host "Mesa archive downloaded successfully"
+
+    - name: Extract Mesa source
+      timeout-minutes: 20
+      run: |
+        $ErrorActionPreference = "Stop"
+        $mesaVersion = "26.1.3"
+        $sevenZip = "C:\Program Files\7-Zip\7z.exe"
+        if (-not (Test-Path $sevenZip)) { throw "7-Zip not found at $sevenZip" }
+        Write-Host "Decompressing Mesa xz archive"
+        & $sevenZip x mesa.tar.xz -y
+        if ($LASTEXITCODE -ne 0) { throw "Mesa xz decompression failed with exit code $LASTEXITCODE" }
+        Write-Host "Extracting Mesa tar archive"
+        & $sevenZip x mesa.tar -y
+        if ($LASTEXITCODE -ne 0) { throw "Mesa tar extraction failed with exit code $LASTEXITCODE" }
         Rename-Item "mesa-$mesaVersion" "mesa"
+        Write-Host "Mesa source extracted successfully"
 
     - name: Create cross-compilation file for UWP
       run: |
