@@ -118,6 +118,19 @@ jobs:
         Write-Host "Mesa source extracted and verified successfully"
         exit 0
 
+    - name: Patch u_debug_symbol.c for UWP
+      run: |
+        $file = "mesa\src\util\u_debug_symbol.c"
+        $content = Get-Content $file -Raw
+        # Guard SymGetLineFromAddr64 and SymCleanup dispatches
+        $content = $content -replace '(DBGHELP_DISPATCH\(SymGetLineFromAddr64)', '#ifndef _GAMING_XBOX`r`n$1'
+        $content = $content -replace '(DBGHELP_DISPATCH\(SymCleanup)', '$1`r`n#endif'
+        # Also guard the SymInitialize and SymSetOptions dispatches for consistency
+        $content = $content -replace '(DBGHELP_DISPATCH\(SymInitialize)', '#ifndef _GAMING_XBOX`r`n$1'
+        $content = $content -replace '(DBGHELP_DISPATCH\(SymSetOptions)', '$1`r`n#endif'
+        Set-Content $file $content -Encoding utf8
+        Write-Host "Patched u_debug_symbol.c for UWP"
+
     - name: Create cross-compilation file for UWP
       run: |
         @'
