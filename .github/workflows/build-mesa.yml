@@ -21,9 +21,28 @@ jobs:
       run: |
         pip install meson ninja
 
-    - name: Use existing LLVM (runner has 20.1.8)
+    - name: Find and configure LLVM
       run: |
-        echo "C:\Program Files\LLVM\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+        $llvmPaths = @(
+          "C:\Program Files\LLVM\bin",
+          "C:\Program Files (x86)\LLVM\bin",
+          "C:\tools\llvm\bin",
+          "C:\LLVM\bin"
+        )
+        $found = $false
+        foreach ($path in $llvmPaths) {
+          if (Test-Path "$path\llvm-config.exe") {
+            Write-Host "Found LLVM at: $path"
+            echo $path | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+            $found = $true
+            break
+          }
+        }
+        if (-not $found) {
+          Write-Host "LLVM not found, installing..."
+          choco install llvm -y --force
+          $env:Path = [System.Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path","User")
+        }
         llvm-config --version
 
     - name: Download Mesa source
