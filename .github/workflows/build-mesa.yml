@@ -22,6 +22,9 @@ jobs:
       run: |
         pip install meson ninja
 
+    - name: Configure MSVC compiler
+      uses: ilammy/msvc-dev-cmd@v1
+
     - name: Install and configure LLVM
       run: |
         # Check common LLVM paths first
@@ -142,16 +145,15 @@ jobs:
           -Dbuildtype=release `
           -Db_ndebug=true `
           -Dplatforms=windows `
-          -Dgallium-drivers=d3d12,swrast `
-          -Dvulkan-drivers=experimental `
+          '-Dgallium-drivers=d3d12,llvmpipe' `
+          -Dvulkan-drivers=microsoft-experimental `
           -Dllvm=enabled `
-          -Dvideo-codecs=h264dec,h264enc `
+          '-Dvideo-codecs=h264dec,h264enc' `
           -Dshared-glapi=enabled `
           -Dgles1=disabled `
           -Dgles2=enabled `
           -Dopengl=true `
           -Degl=enabled `
-          -Dtools=spirv_to_dxil `
           -Dzlib=enabled `
           -Dzstd=disabled
 
