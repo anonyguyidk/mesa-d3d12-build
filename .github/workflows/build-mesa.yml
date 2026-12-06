@@ -106,6 +106,7 @@ jobs:
         if (-not (Test-Path "mesa-$mesaVersion\src\gallium\drivers\d3d12")) { throw "Mesa D3D12 driver sources are missing" }
         Rename-Item "mesa-$mesaVersion" "mesa"
         Write-Host "Mesa source extracted and verified successfully"
+        exit 0
 
     - name: Create cross-compilation file for UWP
       run: |
