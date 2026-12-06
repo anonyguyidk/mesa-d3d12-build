@@ -90,10 +90,22 @@ jobs:
         & $sevenZip x mesa.tar.xz -y
         if ($LASTEXITCODE -ne 0) { throw "Mesa xz decompression failed with exit code $LASTEXITCODE" }
         Write-Host "Extracting Mesa tar archive"
-        & $sevenZip x mesa.tar -y
-        if ($LASTEXITCODE -ne 0) { throw "Mesa tar extraction failed with exit code $LASTEXITCODE" }
+        $extractOutput = & $sevenZip x mesa.tar -y 2>&1
+        $extractCode = $LASTEXITCODE
+        $extractOutput | ForEach-Object { Write-Host $_ }
+        if ($extractCode -ne 0) {
+          $realErrors = $extractOutput | Where-Object {
+            "$_" -match '^ERROR:' -and "$_" -notmatch 'Dangerous link path was ignored'
+          }
+          if ($extractCode -ne 2 -or $realErrors) {
+            throw "Mesa tar extraction failed with exit code $extractCode"
+          }
+          Write-Warning "Skipped non-essential source symlinks that are unsafe or unsupported on Windows"
+        }
+        if (-not (Test-Path "mesa-$mesaVersion\meson.build")) { throw "Mesa root source files are missing" }
+        if (-not (Test-Path "mesa-$mesaVersion\src\gallium\drivers\d3d12")) { throw "Mesa D3D12 driver sources are missing" }
         Rename-Item "mesa-$mesaVersion" "mesa"
-        Write-Host "Mesa source extracted successfully"
+        Write-Host "Mesa source extracted and verified successfully"
 
     - name: Create cross-compilation file for UWP
       run: |
