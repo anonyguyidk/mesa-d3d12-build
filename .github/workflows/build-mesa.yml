@@ -133,6 +133,14 @@ jobs:
         
         Set-Content $file $content -Encoding utf8
         Write-Host "Patched u_debug_symbol.c for UWP"
+    - name: Patch u_debug_symbol.c for UWP
+      run: |
+        $file = "mesa/src/util/u_debug_symbol.c"
+        $content = Get-Content $file -Raw
+        # Replace _GAMING_XBOX guards with HAVE_DBGHELP guards
+        $content = $content -replace '#ifndef _GAMING_XBOX', '#if HAVE_DBGHELP'
+        Set-Content $file $content -NoNewline
+
     - name: Create cross-compilation file for UWP
       run: |
         @'
