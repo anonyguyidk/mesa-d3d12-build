@@ -61,8 +61,10 @@ jobs:
         Invoke-WebRequest -Uri $llvmUrl -OutFile $installer
         Start-Process -FilePath $installer -ArgumentList "/S", "/D=C:\LLVM" -Wait
         $env:PATH += ";C:\LLVM\bin"
-        [Environment]::SetEnvironmentVariable("LLVM_DIR", "C:\LLVM\lib\cmake\llvm", "User")
+        [Environment]::SetEnvironmentVariable("LLVM_DIR", "C:\LLVM\lib\cmake\llvm", "Process")
         Write-Host "LLVM installed"
+        Write-Host "LLVM_DIR=$env:LLVM_DIR"
+        Write-Host "llvm-config exists: $(Test-Path 'C:\LLVM\bin\llvm-config.exe')"
 
     - name: Download Mesa source
       shell: pwsh
@@ -342,6 +344,7 @@ jobs:
           }
         }
         $env:PATH += ";C:\LLVM\bin;C:\Program Files\winflexbison3"
+        [Environment]::SetEnvironmentVariable("LLVM_DIR", "C:\LLVM\lib\cmake\llvm", "Process")
         cd mesa
         meson setup build --cross-file cross-file.txt `
           -Dplatforms=windows `
@@ -370,6 +373,7 @@ jobs:
           }
         }
         $env:PATH += ";C:\LLVM\bin;C:\Program Files\winflexbison3"
+        [Environment]::SetEnvironmentVariable("LLVM_DIR", "C:\LLVM\lib\cmake\llvm", "Process")
         cd mesa
         meson compile -C build
         Write-Host "Mesa built successfully"
