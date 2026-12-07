@@ -42,6 +42,17 @@ if 'libgles2 = shared_library(' in content and 'WINAPI_FAMILY' not in content:
                         continue
                     if 'shared_glapi_lib' in lines[k] or 'libgles2' in lines[k]:
                         k += 1
+                    elif 'pkg.generate(' in lines[k]:
+                        # Include entire pkg.generate block - start paren_count at 1 for the opening (
+                        k += 1
+                        paren_count = 1
+                        while k < len(lines):
+                            paren_count += lines[k].count('(')
+                            paren_count -= lines[k].count(')')
+                            if paren_count == 0:
+                                k += 1
+                                break
+                            k += 1
                     elif 'if with_symbols_check' in lines[k]:
                         # Include the entire test block
                         k += 1

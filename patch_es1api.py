@@ -40,17 +40,16 @@ if 'libglesv1_cm = shared_library(' in content and 'WINAPI_FAMILY' not in conten
                     if not stripped or stripped.startswith('#'):
                         k += 1
                         continue
-                    # Include pkg.generate block if it uses libglesv1_cm
                     if 'shared_glapi_lib' in lines[k] or 'libglesv1_cm' in lines[k]:
                         k += 1
                     elif 'pkg.generate(' in lines[k]:
-                        # Include entire pkg.generate block
+                        # Include entire pkg.generate block - start paren_count at 1 for the opening (
                         k += 1
-                        paren_count = 0
+                        paren_count = 1
                         while k < len(lines):
                             paren_count += lines[k].count('(')
                             paren_count -= lines[k].count(')')
-                            if paren_count == 0 and lines[k].count('(') > 0:
+                            if paren_count == 0:
                                 k += 1
                                 break
                             k += 1
