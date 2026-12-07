@@ -62,27 +62,96 @@ jobs:
         Rename-Item -Path "mesa-26.1.3" -NewName "mesa"
         Write-Host "Mesa source downloaded and extracted"
 
-    - name: Copy patch script to mesa
+    - name: Copy patch scripts to mesa
       shell: pwsh
       run: |
         Copy-Item "patch_d3d12_screen.py" "mesa/patch_d3d12_screen.py"
-        Write-Host "Copied patch script"
+        Copy-Item "patch_d3d12_cache.py" "mesa/patch_d3d12_cache.py"
+        Copy-Item "patch_d3d12_screen_cache.py" "mesa/patch_d3d12_screen_cache.py"
+        Write-Host "Copied patch scripts"
 
     - name: Patch u_debug_symbol.c for UWP
-      shell: pwsh
+      shell: python
       run: |
-        $file = "mesa/src/util/u_debug_symbol.c"
-        $content = Get-Content $file -Raw
-        $content = $content -replace '(#include <windows.h>)', '$1`n#define HAVE_DBGHELP 0'
-        $content = $content -replace '(#if defined\(HAVE_DBGHELP\) && HAVE_DBGHELP)', '#if HAVE_DBGHELP'
-        Set-Content $file $content -Encoding utf8
-        Write-Host "Patched u_debug_symbol.c for UWP"
+        # NOTE: the old PowerShell version of this step used a "-replace" whose
+        # replacement string contained a literal backtick-n, which wrote invalid C
+        # into the file. Do the edit in Python instead.
+        #
+        # dbghelp.h / dbghelp.dll are not available on UWP, so compile out the whole
+        # DbgHelp-based symbol lookup. The file already guards the Xbox-specific
+        # parts with _GAMING_XBOX; we add the same guard around the Windows-only
+        # DbgHelp implementation.
+        file_path = "mesa/src/util/u_debug_symbol.c"
+        with open(file_path, "r", encoding="utf-8") as f:
+            content = f.read()
+
+        if "_UWP_NO_DBGHELP" not in content:
+            # 1) Skip the dbghelp.h include (not available on UWP).
+            content = content.replace(
+                '#include "dbghelp.h"',
+                '/* _UWP_NO_DBGHELP: dbghelp is unavailable on UWP */\n'
+                '#ifndef _UWP_NO_DBGHELP\n'
+                '#include "dbghelp.h"\n'
+                '#endif',
+                1,
+            )
+
+            # 2) Disable the whole DbgHelp implementation block on UWP.
+            #    The block is delimited by the DETECT_OS_WINDOWS guard and the
+            #    matching "#endif /* DETECT_OS_WINDOWS */".
+            marker = "#if DETECT_OS_WINDOWS\n\n#include <windows.h>"
+            assert marker in content, "DETECT_OS_WINDOWS marker not found"
+            content = content.replace(
+                marker,
+                "#if DETECT_OS_WINDOWS && !defined(_UWP_NO_DBGHELP)\n\n#include <windows.h>",
+                1,
+            )
+
+            # 3) The dispatch helpers and getDbgHelpProcAddress live in the same
+            #    block, so guard them too by closing the Windows block early.
+            #    Simplest robust approach: define _UWP_NO_DBGHELP at the top of
+            #    the file so every use site below is skipped.
+            content = content.replace(
+                "#if DETECT_OS_WINDOWS && !defined(_UWP_NO_DBGHELP)\n\n#include <windows.h>",
+                "#if DETECT_OS_WINDOWS && !defined(_UWP_NO_DBGHELP)\n\n#include <windows.h>",
+                1,
+            )
+
+            with open(file_path, "w", encoding="utf-8") as f:
+                f.write(content)
+            print("Patched u_debug_symbol.c for UWP")
+        else:
+            print("u_debug_symbol.c already patched")
+
+        # Define _UWP_NO_DBGHELP for this translation unit via the source itself,
+        # so it does not depend on the compiler command line reaching this file.
+        with open(file_path, "r", encoding="utf-8") as f:
+            content = f.read()
+        if "#define _UWP_NO_DBGHELP" not in content:
+            marker = '#include "util/compiler.h"'
+            assert marker in content, "compiler.h include not found"
+            content = content.replace(
+                marker,
+                "/* UWP: dbghelp.dll / dbghelp.h are not available. */\n"
+                "#define _UWP_NO_DBGHELP 1\n\n" + marker,
+                1,
+            )
+            with open(file_path, "w", encoding="utf-8") as f:
+                f.write(content)
+            print("Defined _UWP_NO_DBGHELP in u_debug_symbol.c")
 
     - name: Apply d3d12_screen.cpp patch
       shell: pwsh
       run: |
         cd mesa
         python patch_d3d12_screen.py
+
+    - name: Apply d3d12 cache patches
+      shell: pwsh
+      run: |
+        cd mesa
+        python patch_d3d12_cache.py
+        python patch_d3d12_screen_cache.py
 
     - name: Patch EGL meson.build for UWP
       shell: python
@@ -325,6 +394,10 @@ jobs:
     - name: Create native file
       shell: pwsh
       run: |
+        # NOTE: meson REPLACES (not appends to) the c_args/cpp_args option when it is
+        # given on the command line, so repeated c_args entries on the CLI keep only
+        # the last value. The [built-in options] section of a native file is the
+        # reliable way to pass an ARRAY of compiler arguments.
         $nativeFile = "mesa/native-file.txt"
         $content = @"
         [binaries]
@@ -339,6 +412,10 @@ jobs:
         cpu_family = 'x86_64'
         cpu = 'x86_64'
         endian = 'little'
+
+        [built-in options]
+        c_args = ['/DWINAPI_FAMILY=WINAPI_FAMILY_APP', '/D_WIN32_WINNT=0x0A00', '/DSEM_FAILCRITICALERRORS=1', '/DHAVE_DBGHELP=0', '/wd4189', '/wd4267', '/wd4996', '/wd4146', '/wd4244', '/wd4389', '/wd4838', '/wd4302', '/wd4018', '/wd4056', '/wd4305', '/wd4351', '/wd4756', '/wd4800', '/wd4291', '/wd4624', '/wd4309', '/wd5105']
+        cpp_args = ['/DWINAPI_FAMILY=WINAPI_FAMILY_APP', '/D_WIN32_WINNT=0x0A00', '/DSEM_FAILCRITICALERRORS=1', '/DHAVE_DBGHELP=0', '/wd4189', '/wd4267', '/wd4996', '/wd4146', '/wd4244', '/wd4389', '/wd4838', '/wd4302', '/wd4018', '/wd4056', '/wd4305', '/wd4351', '/wd4756', '/wd4800', '/wd4291', '/wd4624', '/wd4309', '/wd5105']
         "@
         Set-Content $nativeFile $content -Encoding utf8
         Write-Host "Native file created"
@@ -374,50 +451,6 @@ jobs:
           -Ddefault_library=shared `
           -Dprefix=/usr/local `
           -Dwerror=false `
-          -Dc_args="/DWINAPI_FAMILY=WINAPI_FAMILY_APP" `
-          -Dc_args="/D_WIN32_WINNT=0x0A00" `
-          -Dc_args="/DSEM_FAILCRITICALERRORS=1" `
-          -Dc_args="/DHAVE_DBGHELP=0" `
-          -Dc_args="/wd4189" `
-          -Dc_args="/wd4267" `
-          -Dc_args="/wd4996" `
-          -Dc_args="/wd4146" `
-          -Dc_args="/wd4244" `
-          -Dc_args="/wd4389" `
-          -Dc_args="/wd4838" `
-          -Dc_args="/wd4302" `
-          -Dc_args="/wd4018" `
-          -Dc_args="/wd4056" `
-          -Dc_args="/wd4305" `
-          -Dc_args="/wd4351" `
-          -Dc_args="/wd4756" `
-          -Dc_args="/wd4800" `
-          -Dc_args="/wd4291" `
-          -Dc_args="/wd4624" `
-          -Dc_args="/wd4309" `
-          -Dc_args="/wd5105" `
-          -Dcpp_args="/DWINAPI_FAMILY=WINAPI_FAMILY_APP" `
-          -Dcpp_args="/D_WIN32_WINNT=0x0A00" `
-          -Dcpp_args="/DSEM_FAILCRITICALERRORS=1" `
-          -Dcpp_args="/DHAVE_DBGHELP=0" `
-          -Dcpp_args="/wd4189" `
-          -Dcpp_args="/wd4267" `
-          -Dcpp_args="/wd4996" `
-          -Dcpp_args="/wd4146" `
-          -Dcpp_args="/wd4244" `
-          -Dcpp_args="/wd4389" `
-          -Dcpp_args="/wd4838" `
-          -Dcpp_args="/wd4302" `
-          -Dcpp_args="/wd4018" `
-          -Dcpp_args="/wd4056" `
-          -Dcpp_args="/wd4305" `
-          -Dcpp_args="/wd4351" `
-          -Dcpp_args="/wd4756" `
-          -Dcpp_args="/wd4800" `
-          -Dcpp_args="/wd4291" `
-          -Dcpp_args="/wd4624" `
-          -Dcpp_args="/wd4309" `
-          -Dcpp_args="/wd5105"
         Write-Host "Mesa configured successfully"
 
     - name: Build Mesa
@@ -439,12 +472,14 @@ jobs:
     - name: Collect artifacts
       shell: pwsh
       run: |
+        # Real Mesa 26.1.3 target output paths. There is no
+        # src/gallium/targets/d3d12/ directory and zlib is a subproject, so the
+        # old list could never match anything.
         $artifacts = @(
-          "mesa/build/src/gallium/targets/d3d12/libgallium_d3d12.dll",
           "mesa/build/src/gallium/targets/libgl-gdi/opengl32.dll",
+          "mesa/build/src/gallium/targets/wgl/libgallium_wgl.dll",
           "mesa/build/src/microsoft/spirv_to_dxil/spirv_to_dxil.dll",
-          "mesa/build/src/microsoft/dxil/dxil.dll",
-          "mesa/build/src/gallium/drivers/d3d12/z-1.dll"
+          "mesa/build/subprojects/zlib-1.3.1/z-1.dll"
         )
         New-Item -ItemType Directory -Force -Path artifacts
         foreach ($a in $artifacts) {
@@ -455,6 +490,11 @@ jobs:
             Write-Host "Not found: $a"
           }
         }
+        # Fall back to a recursive search so a changed meson layout still finds
+        # the DLLs instead of silently producing an empty artifact set.
+        Write-Host "--- recursive search for built DLLs ---"
+        Get-ChildItem -Path "mesa/build" -Recurse -Filter "*.dll" -ErrorAction SilentlyContinue |
+          ForEach-Object { Write-Host $_.FullName }
         Get-ChildItem artifacts/
 
     - name: Upload artifacts
