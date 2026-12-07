@@ -154,12 +154,9 @@ jobs:
       run: |
         $file = "mesa/src/gallium/winsys/sw/gdi/meson.build"
         $content = Get-Content $file -Raw
-        # Add condition to not build for UWP
-        $new_content = @"
-if meson.get_compiler('c').has_define('WINAPI_FAMILY_APP', prefix: '#define WINAPI_FAMILY WINAPI_FAMILY_APP')
-   # Don't build GDI winsys for UWP
-else
-"@
+        # Add condition to not build for UWP - wrap entire content in if/else
+        $new_content = "if not meson.get_compiler('c').has_define('WINAPI_FAMILY', prefix: '#define WINAPI_FAMILY WINAPI_FAMILY_APP')
+"
         $content = $new_content + $content + "
 endif"
         Set-Content $file $content -NoNewline
