@@ -10,9 +10,13 @@ import os
 import glob
 
 # Find the u_debug_symbol.c file (mesa version in path may vary)
-matches = glob.glob("mesa*/src/util/u_debug_symbol.c")
+# Script runs from mesa/ directory, so look for src/util/u_debug_symbol.c
+matches = glob.glob("src/util/u_debug_symbol.c")
 if not matches:
-    print("File not found: mesa*/src/util/u_debug_symbol.c")
+    # Try from parent directory
+    matches = glob.glob("../mesa*/src/util/u_debug_symbol.c")
+if not matches:
+    print("File not found: src/util/u_debug_symbol.c or ../mesa*/src/util/u_debug_symbol.c")
     exit(1)
 
 file_path = matches[0]
