@@ -207,12 +207,29 @@ jobs:
         with open(file_path, "r", encoding="utf-8") as f:
             content = f.read()
         
-        # Wrap the libgallium_wgl reference in UWP check
-        # Match: if with_platform_windows ... link_for_egl += libgallium_wgl ... endif
-        # Use a more robust pattern that handles any whitespace
-        pattern = r"(if with_platform_windows\s*\n\s*link_for_egl \+= libgallium_wgl\s*\nendif)"
-        replacement = "if with_platform_windows and not meson.get_compiler('c').has_define('WINAPI_FAMILY', prefix: '#define WINAPI_FAMILY WINAPI_FAMILY_APP')\n  link_for_egl += libgallium_wgl\nendif"
-        content = re.sub(pattern, replacement, content, flags=re.MULTILINE | re.DOTALL)
+        # Strategy: completely disable the libgallium_wgl dependency for UWP
+        # by wrapping the entire if block in a UWP check
+        # First, let's see what the file looks like
+        print("=== Original EGL meson.build (first 200 lines) ===")
+        lines = content.split('\n')
+        for i, line in enumerate(lines[:200], 1):
+            if 'libgallium_wgl' in line or 'with_platform_windows' in line or 'link_for_egl' in line:
+                print(f"{i}: {line}")
+        
+        # The pattern from the error is at line 159, so let's look around there
+        print("\n=== Lines 150-170 ===")
+        for i in range(149, min(170, len(lines))):
+            print(f"{i+1}: {lines[i]}")
+        
+        # Now patch it - replace any reference to libgallium_wgl with a UWP-guarded version
+        # We'll wrap the entire if with_platform_windows block that adds libgallium_wgl
+        # Pattern: if with_platform_windows ... link_for_egl += libgallium_wgl ... endif
+        # Use a more aggressive pattern that captures the whole block
+        pattern = r"(if with_platform_windows[\s\S]*?link_for_egl \+= libgallium_wgl[\s\S]*?endif)"
+        def repl(match):
+            block = match.group(1)
+            return f"if with_platform_windows and not meson.get_compiler('c').has_define('WINAPI_FAMILY', prefix: '#define WINAPI_FAMILY WINAPI_FAMILY_APP')\n  {block}\nendif"
+        content = re.sub(pattern, repl, content, flags=re.MULTILINE)
         
         with open(file_path, "w", encoding="utf-8") as f:
             f.write(content)
