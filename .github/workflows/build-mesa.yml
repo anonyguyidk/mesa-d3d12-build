@@ -301,7 +301,7 @@ jobs:
         else:
             print("microsoft-experimental vulkan driver already disabled or pattern not found")
 
-    - name: Create native file with cmake_prefix_path
+    - name: Create native file with LLVM_DIR
       shell: pwsh
       run: |
         $nativeFile = "mesa/native-file.txt"
@@ -315,9 +315,10 @@ jobs:
 
         [properties]
         cmake_prefix_path = ['C:/LLVM/lib/cmake']
+        llvm_dir = 'C:/LLVM/lib/cmake/llvm'
         "@
         Set-Content $nativeFile $content -Encoding utf8
-        Write-Host "Native file with cmake_prefix_path created"
+        Write-Host "Native file with LLVM_DIR created"
 
     - name: Configure Mesa build
       shell: pwsh
@@ -331,6 +332,7 @@ jobs:
           }
         }
         $env:PATH += ";C:\LLVM\bin;C:\Program Files\winflexbison3"
+        $env:CMAKE_PREFIX_PATH = "C:\LLVM\lib\cmake"
         [Environment]::SetEnvironmentVariable("LLVM_DIR", "C:\LLVM\lib\cmake\llvm", "Process")
         cd mesa
         # Use repeated -Dc_args for array values (meson CLI syntax)
@@ -371,6 +373,7 @@ jobs:
           }
         }
         $env:PATH += ";C:\LLVM\bin;C:\Program Files\winflexbison3"
+        $env:CMAKE_PREFIX_PATH = "C:\LLVM\lib\cmake"
         [Environment]::SetEnvironmentVariable("LLVM_DIR", "C:\LLVM\lib\cmake\llvm", "Process")
         cd mesa
         meson compile -C build
