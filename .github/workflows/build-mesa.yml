@@ -114,20 +114,91 @@ jobs:
         exit 0
 
     - name: Patch u_debug_symbol.c for UWP
-      shell: pwsh
+      shell: python
       run: |
-        cd mesa
-        $file = "src\util\u_debug_symbol.c"
-        $content = Get-Content $file -Raw
+        import re
+        file_path = "mesa/src/util/u_debug_symbol.c"
+        with open(file_path, "r", encoding="utf-8") as f:
+            content = f.read()
         
-        # Add #ifndef _GAMING_XBOX before SymInitialize dispatch
-        $content = $content.Replace('DBGHELP_DISPATCH(SymInitialize,', "#ifndef _GAMING_XBOX`r`nDBGHELP_DISPATCH(SymInitialize,")
+        # Wrap all DBGHELP_DISPATCH calls and related code in #if HAVE_DBGHELP / #endif
+        # The file has a pattern like:
+        # #ifdef HAVE_DBGHELP
+        # ... DBGHELP_DISPATCH calls ...
+        # #endif
+        # But we need to ensure the entire DbgHelp-dependent code is guarded
         
-        # Add #endif after SymCleanup dispatch (before #undef DBGHELP_DISPATCH)
-        $content = $content.Replace('DBGHELP_DISPATCH(SymCleanup, BOOL, false, (HANDLE hProcess), (hProcess))', "DBGHELP_DISPATCH(SymCleanup, BOOL, false, (HANDLE hProcess), (hProcess))`r`n#endif /* _GAMING_XBOX */")
+        # Find the section that uses DbgHelp types (PSYMBOL_INFO, IMAGEHLP_LINE64, etc.)
+        # and wrap it in #if HAVE_DBGHELP ... #endif
         
-        Set-Content $file $content -Encoding utf8
-        Write-Host "Patched u_debug_symbol.c for UWP"
+        # First, let's see the structure
+        print("=== Looking for DbgHelp-related code ===")
+        lines = content.split('\n')
+        for i, line in enumerate(lines):
+            if 'DBGHELP_DISPATCH' in line or 'PSYMBOL_INFO' in line or 'IMAGEHLP_LINE' in line or 'SymInitialize' in line or 'SymCleanup' in line or 'SymFromAddr' in line or 'SymGetLineFromAddr64' in line:
+                print(f"Line {i+1}: {line.strip()}")
+        
+        # Wrap the entire DBGHELP_DISPATCH block and function implementations
+        # Pattern: from first DBGHELP_DISPATCH to the #undef DBGHELP_DISPATCH
+        # We'll wrap everything between the first #ifdef HAVE_DBGHELP (or add one) and the #endif
+        
+        # Check if there's already a HAVE_DBGHELP guard
+        if '#ifdef HAVE_DBGHELP' in content or '#if HAVE_DBGHELP' in content:
+            print("Found existing HAVE_DBGHELP guard")
+        else:
+            print("No existing HAVE_DBGHELP guard, need to add one")
+        
+        # The safest approach: wrap the whole file's DbgHelp-dependent functions
+        # Find the region from the first DBGHELP_DISPATCH to the last #undef DBGHELP_DISPATCH
+        # and wrap it in #if HAVE_DBGHELP ... #endif
+        
+        # Let's do a more targeted fix: wrap the entire u_debug_symbol.c DbgHelp code
+        # The file structure has DBGHELP_DISPATCH macro definitions and function implementations
+        # We need to guard the function implementations that use DbgHelp types
+        
+        # Strategy: Find the first function that uses DbgHelp types and wrap from there
+        # until the end of the DbgHelp-dependent code
+        
+        # Actually, let's just ensure the entire file's DbgHelp code is guarded
+        # by wrapping from the first DBGHELP_DISPATCH to the last relevant line
+        
+        # Pattern: from first DBGHELP_DISPATCH( to the #undef DBGHELP_DISPATCH
+        start_idx = content.find('DBGHELP_DISPATCH(')
+        if start_idx == -1:
+            print("No DBGHELP_DISPATCH found!")
+        else:
+            # Find the #undef DBGHELP_DISPATCH
+            end_idx = content.find('#undef DBGHELP_DISPATCH')
+            if end_idx == -1:
+                print("No #undef DBGHELP_DISPATCH found!")
+            else:
+                end_idx = content.find('\n', end_idx)
+                if end_idx == -1:
+                    end_idx = len(content)
+                
+                # Wrap this block
+                block = content[start_idx:end_idx]
+                wrapped = f"#if HAVE_DBGHELP\n{block}#endif\n"
+                content = content[:start_idx] + wrapped + content[end_idx:]
+                print("Wrapped DBGHELP_DISPATCH block in HAVE_DBGHELP")
+        
+        # Also need to wrap the function implementations that use DbgHelp types
+        # Look for functions using PSYMBOL_INFO, IMAGEHLP_LINE64, etc.
+        # These are typically after the DBGHELP_DISPATCH macro definitions
+        
+        # Let's also wrap any function that uses DbgHelp types
+        # Find functions that reference DbgHelp types
+        patterns_to_wrap = [
+            (r'(static void\s+u_debug_print_stack[^\n]*\n(?:.*?\n)*?^})', '#if HAVE_DBGHELP\n\\1\n#endif'),
+            (r'(static void\s+u_debug_get_symbol[^\n]*\n(?:.*?\n)*?^})', '#if HAVE_DBGHELP\n\\1\n#endif'),
+        ]
+        
+        for pattern, replacement in patterns_to_wrap:
+            content = re.sub(pattern, replacement, content, flags=re.MULTILINE | re.DOTALL)
+        
+        with open(file_path, "w", encoding="utf-8") as f:
+            f.write(content)
+        print("Patched u_debug_symbol.c for UWP")
 
     - name: Patch dxil_validator.cpp for UWP
       shell: pwsh
