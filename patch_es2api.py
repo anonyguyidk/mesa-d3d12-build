@@ -1,0 +1,55 @@
+import re
+import os
+
+file_path = "src/mesa/glapi/es2api/meson.build"
+if not os.path.exists(file_path):
+    print(f"File not found: {file_path}")
+    exit(1)
+
+with open(file_path, "r", encoding="utf-8") as f:
+    content = f.read()
+
+# The pattern is the libgles2 = shared_library( call
+if 'libgles2 = shared_library(' in content and 'WINAPI_FAMILY' not in content:
+    shared_lib_idx = content.find('libgles2 = shared_library(')
+    if shared_lib_idx == -1:
+        print("Could not find shared_library call")
+        exit(1)
+    
+    # Insert conditional before the shared_library call
+    content = content[:shared_lib_idx] + "if not meson.get_compiler('c').has_define('WINAPI_FAMILY')\n" + content[shared_lib_idx:]
+    shared_lib_idx += len("if not meson.get_compiler('c').has_define('WINAPI_FAMILY')\n")
+    
+    # Find the end of the shared_library call and all subsequent lines that use shared_glapi_lib
+    lines = content.split('\n')
+    for i, line in enumerate(lines):
+        if 'libgles2 = shared_library(' in line:
+            paren_count = 0
+            shared_lib_end_line = -1
+            for j in range(i, len(lines)):
+                paren_count += lines[j].count('(')
+                paren_count -= lines[j].count(')')
+                if paren_count == 0 and j >= i:
+                    shared_lib_end_line = j
+                    break
+            
+            if shared_lib_end_line != -1:
+                k = shared_lib_end_line + 1
+                while k < len(lines):
+                    stripped = lines[k].strip()
+                    if not stripped or stripped.startswith('#'):
+                        k += 1
+                        continue
+                    if 'shared_glapi_lib' in lines[k] or 'libgles2' in lines[k]:
+                        k += 1
+                    else:
+                        break
+                lines.insert(k, 'endif')
+            break
+    content = '\n'.join(lines)
+    
+    with open(file_path, "w", encoding="utf-8") as f:
+        f.write(content)
+    print("Patched ES2 API meson.build for UWP")
+else:
+    print("ES2 API meson.build already patched or pattern not found")
