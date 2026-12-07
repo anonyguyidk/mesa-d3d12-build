@@ -1,0 +1,2414 @@
+diff --git a/.gitignore b/.gitignore
+index 1ccc49fc360..41a0163117b 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -4,6 +4,7 @@
+ *.pyc
+ *.pyo
+ *.out
+-/build
++/build*
+ .venv/
+ *.mda.tar
++/install*
+diff --git a/README.rst b/README.rst
+index d9f2f06e9b0..fc4db5ff110 100644
+--- a/README.rst
++++ b/README.rst
+@@ -1,15 +1,22 @@
+ `Mesa <https://mesa3d.org>`_ - The 3D Graphics Library
+ ======================================================
+ 
++Build and install for UWP
++------
++Use a meson fork that supports UWP.
++
++.. code-block:: sh
+ 
+-Source
++  $ python3 meson.py setup build_release --wipe --backend=vs --uwp --buildtype=release -Dcpp_std=vc++17 -Dcpp_args=["'/D _XBOX_UWP'"] -Dc_args=["'/D _XBOX_UWP'"] -Db_pch=false -Dc_winlibs=[] -Dcpp_winlibs=[]
++  $ python3 meson.py install -C build_release
++
++Original Source
+ ------
+ 
+ This repository lives at https://gitlab.freedesktop.org/mesa/mesa.
+ Other repositories are likely forks, and code found there is not supported.
+ 
+-
+-Build & install
++Original Build & install
+ ---------------
+ 
+ You can find more information in our documentation (`docs/install.rst
+diff --git a/meson.build b/meson.build
+index d6e3a8bea26..0a8766a2a81 100644
+--- a/meson.build
++++ b/meson.build
+@@ -114,6 +114,7 @@ with_vulkan_screenshot_layer = get_option('vulkan-layers').contains('screenshot'
+ with_vulkan_vram_report_limit_layer = get_option('vulkan-layers').contains('vram-report-limit')
+ with_vulkan_anti_lag_layer = get_option('vulkan-layers').contains('anti-lag')
+ with_tools = get_option('tools')
++with_uwp = get_option('uwp')
+ if with_tools.contains('all')
+   with_tools = [
+     'amd',
+diff --git a/meson.options b/meson.options
+index 93a60e3047b..4074fe069ae 100644
+--- a/meson.options
++++ b/meson.options
+@@ -82,7 +82,7 @@ option(
+ option(
+   'gallium-drivers',
+   type : 'array',
+-  value : ['auto'],
++  value : ['d3d12'],
+   choices : [
+     'all', 'auto',
+     'asahi', 'crocus', 'd3d12', 'ethosu', 'etnaviv', 'freedreno', 'i915', 'iris',
+@@ -205,7 +205,7 @@ option(
+ option(
+   'vulkan-drivers',
+   type : 'array',
+-  value : ['auto'],
++  value : ['microsoft-experimental'],
+   choices : ['auto', 'amd', 'broadcom', 'freedreno', 'intel', 'intel_hasvk',
+              'panfrost', 'swrast', 'virtio', 'imagination',
+              'microsoft-experimental', 'nouveau', 'asahi', 'gfxstream',
+@@ -222,7 +222,7 @@ option(
+   'freedreno-kmds',
+   type : 'array',
+   value : ['msm'],
+-  choices : ['msm', 'kgsl', 'virtio', 'wsl'],
++  choices : ['msm', 'kgsl', 'virtio'],
+   description : 'List of kernel-mode drivers to enable for freedreno ' +
+                 'gallium and vulkan driver',
+ )
+@@ -342,6 +342,7 @@ option(
+ option(
+   'gles2',
+   type : 'feature',
++  value : 'enabled',
+   deprecated: {'true': 'enabled', 'false': 'disabled'},
+   description : 'Build support for OpenGL ES 2.x and 3.x'
+ )
+@@ -378,7 +379,7 @@ option(
+ option(
+   'glx',
+   type : 'combo',
+-  value : 'auto',
++  value : 'disabled',
+   choices : ['auto', 'disabled', 'dri', 'xlib'],
+   description : 'Build support for GLX platform'
+ )
+@@ -386,6 +387,7 @@ option(
+ option(
+   'egl',
+   type : 'feature',
++  value : 'enabled',
+   deprecated: {'true': 'enabled', 'false': 'disabled'},
+   description : 'Build support for EGL platform'
+ )
+@@ -429,6 +431,7 @@ option(
+ option(
+   'llvm',
+   type : 'feature',
++  value: 'disabled',
+   deprecated: {'true': 'enabled', 'false': 'disabled'},
+   description : 'Build with LLVM support.'
+ )
+@@ -556,7 +559,7 @@ option(
+ option(
+   'tools',
+   type : 'array',
+-  value : [],
++  value : ['glsl'],
+   choices : ['amd', 'asahi', 'dlclose-skip', 'drm-shim', 'etnaviv', 'freedreno',  
+              'gamma', 'glsl', 'imagination', 'intel', 'intel-ui', 'lima', 'nir',
+              'nouveau', 'panfrost', 'zink', 'all'],
+@@ -724,7 +727,7 @@ option(
+ option(
+   'video-codecs',
+   type : 'array',
+-  value : ['all_free'],
++  value : [],
+   choices: [
+     'all', 'all_free', 'vc1dec', 'h264dec', 'h264enc', 'h265dec', 'h265enc',
+     'av1dec', 'av1enc', 'vp9dec', 'mpeg12dec', 'jpegdec'
+diff --git a/src/compiler/nir/nir_lower_non_uniform_access.c b/src/compiler/nir/nir_lower_non_uniform_access.c
+index 71036d5501c..47c807046f2 100644
+--- a/src/compiler/nir/nir_lower_non_uniform_access.c
++++ b/src/compiler/nir/nir_lower_non_uniform_access.c
+@@ -74,6 +74,7 @@ nu_handle_init(struct nu_handle *h, nir_src *src)
+ 
+       ASSERTED nir_deref_instr *parent = nir_deref_instr_parent(deref);
+       assert(parent->deref_type == nir_deref_type_var);
++      (void)parent;
+ 
+       assert(deref->deref_type == nir_deref_type_array);
+       if (nir_src_is_const(deref->arr.index))
+diff --git a/src/compiler/nir/nir_lower_point_size.c b/src/compiler/nir/nir_lower_point_size.c
+index 850b941da82..cf19879d033 100644
+--- a/src/compiler/nir/nir_lower_point_size.c
++++ b/src/compiler/nir/nir_lower_point_size.c
+@@ -38,7 +38,7 @@ lower_point_size_intrin(nir_builder *b, nir_intrinsic_instr *intr, void *data)
+    float *minmax = (float *)data;
+ 
+    gl_varying_slot location = VARYING_SLOT_MAX;
+-   nir_src *psiz_src;
++   nir_src *psiz_src = 0; // DLW: UWP build complained about no init
+ 
+    if (intr->intrinsic == nir_intrinsic_store_deref) {
+       nir_deref_instr *deref = nir_src_as_deref(intr->src[0]);
+diff --git a/src/compiler/nir/nir_lower_robust_access.c b/src/compiler/nir/nir_lower_robust_access.c
+index 63dae22e341..a637164d076 100644
+--- a/src/compiler/nir/nir_lower_robust_access.c
++++ b/src/compiler/nir/nir_lower_robust_access.c
+@@ -67,7 +67,7 @@ static void
+ wrap_in_if(nir_builder *b, nir_intrinsic_instr *instr, nir_def *valid, bool is_load)
+ {
+    bool has_dest = nir_intrinsic_infos[instr->intrinsic].has_dest;
+-   nir_def *res, *zero;
++   nir_def *res = NULL, *zero = NULL;
+ 
+    if (has_dest) {
+          zero = is_load ? image_robust2_oob_value(b, instr) :
+diff --git a/src/compiler/nir/nir_lower_ssbo.c b/src/compiler/nir/nir_lower_ssbo.c
+index cf786af9afa..773a570d7d0 100644
+--- a/src/compiler/nir/nir_lower_ssbo.c
++++ b/src/compiler/nir/nir_lower_ssbo.c
+@@ -117,7 +117,7 @@ pass(nir_builder *b, nir_intrinsic_instr *intr, void *data)
+ 
+    if (bounds_check) {
+       nir_push_else(b, NULL);
+-      nir_def *zero;
++      nir_def *zero = NULL;
+ 
+       if (def)
+          zero = nir_imm_zero(b, def->num_components, def->bit_size);
+diff --git a/src/compiler/nir/nir_opt_shared_vars_to_subgroup.c b/src/compiler/nir/nir_opt_shared_vars_to_subgroup.c
+index 104aedd1494..2ed47edcf5f 100644
+--- a/src/compiler/nir/nir_opt_shared_vars_to_subgroup.c
++++ b/src/compiler/nir/nir_opt_shared_vars_to_subgroup.c
+@@ -839,7 +839,7 @@ linearize_write_cfg(struct exec_list *list, struct var_to_subgroup_state *state)
+              * track all writes from the start of divergent control flow
+              * to the break.
+              */
+-            nir_block *break_block;
++            nir_block *break_block = NULL;
+             nir_foreach_pred(pred, loop_exit)
+                break_block = pred;
+ 
+diff --git a/src/egl/drivers/wgl/egl_wgl.c b/src/egl/drivers/wgl/egl_wgl.c
+index f670c18d524..e8f5dc229de 100644
+--- a/src/egl/drivers/wgl/egl_wgl.c
++++ b/src/egl/drivers/wgl/egl_wgl.c
+@@ -799,7 +799,11 @@ wgl_wait_native(EGLint engine)
+    if (engine != EGL_CORE_NATIVE_ENGINE)
+       return _eglError(EGL_BAD_PARAMETER, "eglWaitNative");
+    /* It's unclear what "native" means, but GDI is as good a guess as any */
++#ifdef _XBOX_UWP
++   // wglSwapIntervalEXT(TRUE);
++#else
+    GdiFlush();
++#endif
+    return EGL_TRUE;
+ }
+ 
+diff --git a/src/egl/main/egldisplay.c b/src/egl/main/egldisplay.c
+index 03fe8ded023..5227762dbc8 100644
+--- a/src/egl/main/egldisplay.c
++++ b/src/egl/main/egldisplay.c
+@@ -129,9 +129,13 @@ _eglNativePlatformDetectNativeDisplay(void *nativeDisplay)
+       return _EGL_INVALID_PLATFORM;
+ 
+ #ifdef HAVE_WINDOWS_PLATFORM
++#ifdef _XBOX_UWP
++   return _EGL_PLATFORM_WINDOWS;
++#else
+    if (GetObjectType(nativeDisplay) == OBJ_DC)
+       return _EGL_PLATFORM_WINDOWS;
+ #endif
++#endif
+ 
+ #if defined(HAVE_WAYLAND_PLATFORM) || defined(HAVE_DRM_PLATFORM)
+    if (_eglPointerIsDereferenceable(nativeDisplay)) {
+diff --git a/src/gallium/auxiliary/indices/u_primconvert.c b/src/gallium/auxiliary/indices/u_primconvert.c
+index 3e6afc92bc1..f00a088d8ac 100644
+--- a/src/gallium/auxiliary/indices/u_primconvert.c
++++ b/src/gallium/auxiliary/indices/u_primconvert.c
+@@ -113,8 +113,8 @@ primconvert_init_draw(struct primconvert_context *pc,
+    struct pipe_draw_start_count_bias *direct_draws = NULL;
+    unsigned num_direct_draws = 0;
+    struct pipe_transfer *src_transfer = NULL;
+-   u_translate_func trans_func, direct_draw_func;
+-   u_generate_func gen_func;
++   u_translate_func trans_func = NULL, direct_draw_func = NULL;
++   u_generate_func gen_func = NULL;
+    const void *src = NULL;
+    void *dst;
+    unsigned ib_offset;
+diff --git a/src/gallium/auxiliary/util/u_handle_table.c b/src/gallium/auxiliary/util/u_handle_table.c
+index 0436f46490b..1ca52045e8c 100644
+--- a/src/gallium/auxiliary/util/u_handle_table.c
++++ b/src/gallium/auxiliary/util/u_handle_table.c
+@@ -233,7 +233,7 @@ handle_table_get(struct handle_table *ht,
+ }
+ 
+ 
+-void
++int
+ handle_table_remove(struct handle_table *ht, 
+                     unsigned handle)
+ {
+@@ -243,17 +243,19 @@ handle_table_remove(struct handle_table *ht,
+    assert(ht);
+    assert(handle);
+    if(!handle || !ht || handle > ht->size)
+-      return;
++      return 0;
+ 
+    index = handle - 1;
+    object = ht->objects[index];
+    if (!object)
+-      return;
++      return 0;
+    
+    handle_table_clear(ht, index);
+ 
+    if(index < ht->filled)
+       ht->filled = index;
++
++   return ht->filled;
+ }
+ 
+ 
+diff --git a/src/gallium/auxiliary/util/u_handle_table.h b/src/gallium/auxiliary/util/u_handle_table.h
+index 2b1d7586a11..d7972738961 100644
+--- a/src/gallium/auxiliary/util/u_handle_table.h
++++ b/src/gallium/auxiliary/util/u_handle_table.h
+@@ -91,7 +91,7 @@ handle_table_get(struct handle_table *ht,
+                  unsigned handle);
+ 
+ 
+-void
++int
+ handle_table_remove(struct handle_table *ht, 
+                     unsigned handle);
+ 
+diff --git a/src/gallium/drivers/d3d12/d3d12_compiler.cpp b/src/gallium/drivers/d3d12/d3d12_compiler.cpp
+index 6f066069518..9742cc83c0d 100644
+--- a/src/gallium/drivers/d3d12/d3d12_compiler.cpp
++++ b/src/gallium/drivers/d3d12/d3d12_compiler.cpp
+@@ -1100,8 +1100,9 @@ select_shader_variant(struct d3d12_selection_context *sel_ctx, d3d12_shader_sele
+          dxil_nir_forward_front_face(new_nir_variant);
+ 
+       if (key.fs.missing_dual_src_outputs) {
+-         NIR_PASS(_, new_nir_variant, d3d12_add_missing_dual_src_target,
+-                    key.fs.missing_dual_src_outputs);
++          if (d3d12_is_missing_dual_src_target(new_nir_variant)) {
++             NIR_PASS(_, new_nir_variant, d3d12_add_missing_dual_src_target, key.fs.missing_dual_src_outputs);
++          }
+       } else if (key.fs.frag_result_color_lowering) {
+          NIR_PASS(_, new_nir_variant, nir_lower_fragcolor,
+                     key.fs.frag_result_color_lowering);
+diff --git a/src/gallium/drivers/d3d12/d3d12_context.h b/src/gallium/drivers/d3d12/d3d12_context.h
+index 3d4df5f9f6f..60fabd2387f 100644
+--- a/src/gallium/drivers/d3d12/d3d12_context.h
++++ b/src/gallium/drivers/d3d12/d3d12_context.h
+@@ -282,7 +282,7 @@ struct d3d12_context {
+    struct d3d12_descriptor_handle null_sampler;
+ 
+    PFN_D3D12_SERIALIZE_VERSIONED_ROOT_SIGNATURE D3D12SerializeVersionedRootSignature;
+-#ifndef _GAMING_XBOX
++#if !defined(_GAMING_XBOX) && !defined(_XBOX_UWP)
+    ID3D12DeviceConfiguration *dev_config;
+ #endif
+ #ifdef _WIN32
+diff --git a/src/gallium/drivers/d3d12/d3d12_context_common.cpp b/src/gallium/drivers/d3d12/d3d12_context_common.cpp
+index 73e2d5d0234..7cafedcedd8 100644
+--- a/src/gallium/drivers/d3d12/d3d12_context_common.cpp
++++ b/src/gallium/drivers/d3d12/d3d12_context_common.cpp
+@@ -125,10 +125,10 @@ d3d12_context_destroy(struct pipe_context *pctx)
+       dxil_destroy_validator(ctx->dxil_validator);
+ #endif // _WIN32
+ 
+-#ifndef _GAMING_XBOX
++#if !defined(_GAMING_XBOX) && !defined(_XBOX_UWP)
+       if (ctx->dev_config)
+          ctx->dev_config->Release();
+-#endif // _GAMING_XBOX
++#endif // !_GAMING_XBOX && !_XBOX_UWP
+ 
+       if (ctx->timestamp_query)
+          pctx->destroy_query(pctx, ctx->timestamp_query);
+@@ -629,7 +629,7 @@ d3d12_context_create(struct pipe_screen *pscreen, void *priv, unsigned flags)
+ 
+ #ifdef HAVE_GALLIUM_D3D12_GRAPHICS
+    if ((screen->max_feature_level >= D3D_FEATURE_LEVEL_11_0) && !(flags & PIPE_CONTEXT_MEDIA_ONLY)) {
+-#ifndef _GAMING_XBOX
++#if !defined(_GAMING_XBOX) && !defined(_XBOX_UWP)
+       (void)screen->dev->QueryInterface(&ctx->dev_config);
+ #endif
+ 
+diff --git a/src/gallium/drivers/d3d12/d3d12_nir_passes.c b/src/gallium/drivers/d3d12/d3d12_nir_passes.c
+index 72abfebd760..f3eb8298d42 100644
+--- a/src/gallium/drivers/d3d12/d3d12_nir_passes.c
++++ b/src/gallium/drivers/d3d12/d3d12_nir_passes.c
+@@ -534,6 +534,16 @@ d3d12_lower_state_vars(nir_shader *nir, struct d3d12_shader *shader)
+    return progress;
+ }
+ 
++bool
++d3d12_is_missing_dual_src_target(struct nir_shader *s)
++{
++   nir_foreach_variable_with_modes(var, s, nir_var_shader_out) {
++      if (var->data.location == FRAG_RESULT_DATA0)
++         return false;
++   }
++   return true;
++}
++
+ bool
+ d3d12_add_missing_dual_src_target(struct nir_shader *s,
+                                   unsigned missing_mask)
+diff --git a/src/gallium/drivers/d3d12/d3d12_nir_passes.h b/src/gallium/drivers/d3d12/d3d12_nir_passes.h
+index 70b44af8ec3..53d5d4ab1c2 100644
+--- a/src/gallium/drivers/d3d12/d3d12_nir_passes.h
++++ b/src/gallium/drivers/d3d12/d3d12_nir_passes.h
+@@ -78,6 +78,9 @@ d3d12_lower_compute_state_vars(nir_shader *nir);
+ bool
+ d3d12_lower_uint_cast(nir_shader *nir, bool is_signed);
+ 
++bool
++d3d12_is_missing_dual_src_target(struct nir_shader *s);
++
+ bool
+ d3d12_add_missing_dual_src_target(struct nir_shader *s,
+                                   unsigned missing_mask);
+diff --git a/src/gallium/drivers/d3d12/d3d12_resource.cpp b/src/gallium/drivers/d3d12/d3d12_resource.cpp
+index 5a96e4460f0..e19da998d5a 100644
+--- a/src/gallium/drivers/d3d12/d3d12_resource.cpp
++++ b/src/gallium/drivers/d3d12/d3d12_resource.cpp
+@@ -322,7 +322,7 @@ init_texture(struct d3d12_screen *screen,
+    HRESULT hres = E_FAIL;
+    enum d3d12_residency_status init_residency;
+    do {
+-#ifndef _GAMING_XBOX
++#if !defined(_GAMING_XBOX) && !defined(_XBOX_UWP)
+ 
+    if (heap && screen->max_feature_level == D3D_FEATURE_LEVEL_1_0_GENERIC) {
+       D3D12_FEATURE_DATA_PLACED_RESOURCE_SUPPORT_INFO capData;
+@@ -578,7 +578,7 @@ d3d12_resource_from_handle(struct pipe_screen *pscreen,
+    HANDLE d3d_handle = (HANDLE) (intptr_t) handle->handle;
+ #endif
+ 
+-#ifndef _GAMING_XBOX
++#if !defined(_GAMING_XBOX) && !defined(_XBOX_UWP)
+    if (handle->type == WINSYS_HANDLE_TYPE_D3D12_RES) {
+       ComPtr<IUnknown> screen_device;
+       ComPtr<IUnknown> res_device;
+diff --git a/src/gallium/drivers/d3d12/d3d12_root_signature.cpp b/src/gallium/drivers/d3d12/d3d12_root_signature.cpp
+index bfa445997da..252747c3ebd 100644
+--- a/src/gallium/drivers/d3d12/d3d12_root_signature.cpp
++++ b/src/gallium/drivers/d3d12/d3d12_root_signature.cpp
+@@ -212,7 +212,7 @@ create_root_signature(struct d3d12_context *ctx, struct d3d12_root_signature_key
+       root_sig_desc.Desc_1_1.Flags |= D3D12_ROOT_SIGNATURE_FLAG_ALLOW_STREAM_OUTPUT;
+ 
+    ComPtr<ID3DBlob> sig, error;
+-#ifndef _GAMING_XBOX
++#if !defined(_GAMING_XBOX) && !defined(_XBOX_UWP)
+    if (ctx->dev_config) {
+       if (FAILED(ctx->dev_config->SerializeVersionedRootSignature(&root_sig_desc,
+                                                                   &sig, &error))) {
+diff --git a/src/gallium/drivers/d3d12/d3d12_screen.cpp b/src/gallium/drivers/d3d12/d3d12_screen.cpp
+index af1d2f203cc..ebba3f5e85d 100644
+--- a/src/gallium/drivers/d3d12/d3d12_screen.cpp
++++ b/src/gallium/drivers/d3d12/d3d12_screen.cpp
+@@ -56,7 +56,7 @@
+ #include <directx/d3d12sdklayers.h>
+ #endif
+ 
+-#if defined(_WIN32) && defined(_WIN64) && !defined(_GAMING_XBOX)
++#if defined(_WIN32) && defined(_WIN64) && !defined(_GAMING_XBOX) && !defined(_XBOX_UWP)
+ #include <filesystem>
+ #include <shlobj.h>
+ #endif
+@@ -418,9 +418,13 @@ d3d12_init_screen_caps(struct d3d12_screen *screen)
+     * if an app just creates, initializes, and destroys resources without explicitly flushing. */
+    caps->max_texture_upload_memory_budget = 64 * 1024 * 1024;
+ 
++#ifdef _XBOX_UWP
++   caps->sampler_view_target = true;
++#else
+    caps->sampler_view_target = screen->opts12.RelaxedFormatCastingSupported;
++#endif
+ 
+-#ifndef _GAMING_XBOX
++#if !defined(_GAMING_XBOX) && !defined(XBOX_UWP)
+    caps->query_memory_info = true;
+ #endif
+ 
+@@ -750,7 +754,7 @@ d3d12_flush_frontbuffer(struct pipe_screen * pscreen,
+       winsys->displaytarget_unmap(winsys, res->dt);
+    }
+ 
+-#if defined(_WIN32) && !defined(_GAMING_XBOX) && defined(HAVE_GALLIUM_D3D12_GRAPHICS)
++#if defined(_WIN32) && !defined(_GAMING_XBOX) && defined(HAVE_GALLIUM_D3D12_GRAPHICS) && !defined(_XBOX_UWP)
+    // WindowFromDC is Windows-only, and this method requires an HWND, so only use it on Windows
+    ID3D12SharingContract *sharing_contract;
+    if (SUCCEEDED(screen->cmdqueue->QueryInterface(IID_PPV_ARGS(&sharing_contract)))) {
+@@ -915,12 +919,16 @@ create_device(util_dl_library *d3d12_mod, IUnknown *adapter, ID3D12DeviceFactory
+ static bool
+ can_attribute_at_vertex(struct d3d12_screen *screen)
+ {
++#ifdef _XBOX_UWP
++   return false; //unsupported
++#else
+    switch (screen->vendor_id)  {
+    case HW_VENDOR_MICROSOFT:
+       return true;
+    default:
+       return screen->opts3.BarycentricsSupported;
+    }
++#endif
+ }
+ 
+ static bool
+@@ -929,6 +937,7 @@ can_shader_image_load_all_formats(struct d3d12_screen *screen)
+    if (!screen->opts.TypedUAVLoadAdditionalFormats)
+       return false;
+ 
++#ifndef _XBOX_UWP
+    /* All of these are required by ARB_shader_image_load_store */
+    static const DXGI_FORMAT additional_formats[] = {
+       DXGI_FORMAT_R16G16B16A16_UNORM,
+@@ -962,6 +971,11 @@ can_shader_image_load_all_formats(struct d3d12_screen *screen)
+             (D3D12_FORMAT_SUPPORT2_UAV_TYPED_LOAD | D3D12_FORMAT_SUPPORT2_UAV_TYPED_STORE))
+          return false;
+    }
++#else
++   //TODO: support this injecting conversion 
++   //toward a supported format on load/store operations
++   //see https://github.com/apitrace/dxsdk/blob/master/Include/d3dx_dxgiformatconvert.inl
++#endif
+ 
+    return true;
+ }
+@@ -1482,7 +1496,7 @@ try_find_d3d12core_next_to_self(char *path, DWORD path_arr_size)
+ static ID3D12DeviceFactory *
+ try_create_device_factory(util_dl_library *d3d12_mod)
+ {
+-#if defined(_WIN32) && defined(_WIN64)
++#if defined(_WIN32) && defined(_WIN64) && !defined(_XBOX_UWP)
+    if (d3d12_debug & D3D12_DEBUG_PIX) {
+       if (GetModuleHandleW(L"WinPixGpuCapturer.dll") == nullptr) {
+          LPWSTR program_files_path = nullptr;
+@@ -1569,7 +1583,7 @@ d3d12_init_screen_command_queue(struct d3d12_screen *screen, D3D12_COMMAND_QUEUE
+    queue_desc.Type = screen->queue_type;
+    queue_desc.Flags = queue_flags;
+ 
+-#ifndef _GAMING_XBOX
++#if !defined(_GAMING_XBOX) && !defined(_XBOX_UWP)
+    ID3D12Device9 *device9 = NULL;
+    if (SUCCEEDED(screen->dev->QueryInterface(&device9))) {
+       if (FAILED(device9->CreateCommandQueue1(&queue_desc, OpenGLOn12CreatorID,
+diff --git a/src/gallium/drivers/d3d12/d3d12_video_enc.cpp b/src/gallium/drivers/d3d12/d3d12_video_enc.cpp
+index f4804b4874b..61a499f0035 100644
+--- a/src/gallium/drivers/d3d12/d3d12_video_enc.cpp
++++ b/src/gallium/drivers/d3d12/d3d12_video_enc.cpp
+@@ -753,7 +753,9 @@ d3d12_video_encoder_update_picparams_tracking(struct d3d12_video_encoder *pD3D12
+          d3d12_video_encoder_get_current_picture_param_settings(pD3D12Enc);
+ 
+    enum pipe_video_format codec = u_reduce_video_profile(pD3D12Enc->base.profile);
++#ifndef _XBOX_UWP
+    bool bUsedAsReference = false;
++#endif
+    switch (codec) {
+ #if VIDEO_CODEC_H264ENC
+       case PIPE_VIDEO_FORMAT_MPEG4_AVC:
+diff --git a/src/gallium/frontends/wgl/stw_context.c b/src/gallium/frontends/wgl/stw_context.c
+index f0f543c243b..088e8bd1061 100644
+--- a/src/gallium/frontends/wgl/stw_context.c
++++ b/src/gallium/frontends/wgl/stw_context.c
+@@ -313,17 +313,23 @@ DrvDeleteContext(DHGLRC dhglrc)
+ {
+    struct stw_context *ctx ;
+    BOOL ret = false;
++   HDC drawDC = NULL;
+ 
+    if (!stw_dev)
+       return false;
+ 
+    stw_lock_contexts(stw_dev);
+    ctx = stw_lookup_context_locked(dhglrc);
++   //we need to know if we are removing the last handle
+    handle_table_remove(stw_dev->ctx_table, dhglrc);
++   dhglrc = handle_table_get_first_handle(stw_dev->ctx_table);
+    stw_unlock_contexts(stw_dev);
+ 
++
+    if (ctx) {
+       struct stw_context *curctx = stw_current_context();
++      drawDC =  ctx->hDrawDC;
++
+ 
+       /* Unbind current if deleting current context. */
+       if (curctx == ctx)
+@@ -333,6 +339,12 @@ DrvDeleteContext(DHGLRC dhglrc)
+       ret = true;
+    }
+ 
++   #ifdef _XBOX_UWP
++   //we can't releaseDC in this context. Maybe
++   if (0 == dhglrc)
++      stw_destroy_screen(drawDC);
++   #endif
++
+    return ret;
+ }
+ 
+diff --git a/src/gallium/frontends/wgl/stw_device.c b/src/gallium/frontends/wgl/stw_device.c
+index 6846f33d7f1..a0b5003dacc 100644
+--- a/src/gallium/frontends/wgl/stw_device.c
++++ b/src/gallium/frontends/wgl/stw_device.c
+@@ -73,7 +73,7 @@ stw_get_param(struct pipe_frontend_screen *fscreen,
+ static int
+ get_refresh_rate(void)
+ {
+-#ifndef _GAMING_XBOX
++#if !defined _GAMING_XBOX && !defined _XBOX_UWP
+    DEVMODE devModes = { .dmSize = sizeof(DEVMODE) };
+ 
+    if (EnumDisplaySettings(NULL, ENUM_CURRENT_SETTINGS, &devModes)) {
+@@ -202,6 +202,28 @@ stw_init_screen(HDC hdc)
+    return stw_dev->screen != NULL;
+ }
+ 
++void
++stw_destroy_screen(HDC hdc)
++{
++   stw_framebuffer_cleanup();
++
++   EnterCriticalSection(&stw_dev->screen_mutex);
++
++   if (stw_dev->screen_initialized) {
++      stw_dev->screen_initialized = false;
++      st_screen_destroy(stw_dev->fscreen);
++      stw_dev->screen->destroy(stw_dev->screen);
++      memset(stw_dev->fscreen, 0, sizeof(struct pipe_frontend_screen));
++      stw_dev->fscreen->get_param = stw_get_param;
++   }
++
++   LeaveCriticalSection(&stw_dev->screen_mutex);
++
++   util_dynarray_fini(&stw_dev->pixelformats);
++   stw_dev->pixelformat_count = 0;
++   ReleaseDC(WindowFromDC(hdc),hdc);
++}
++
+ struct stw_device *
+ stw_get_device(void)
+ {
+diff --git a/src/gallium/frontends/wgl/stw_device.h b/src/gallium/frontends/wgl/stw_device.h
+index 578d8d876c5..c724509dc53 100644
+--- a/src/gallium/frontends/wgl/stw_device.h
++++ b/src/gallium/frontends/wgl/stw_device.h
+@@ -99,6 +99,9 @@ extern struct stw_device *stw_dev;
+ bool
+ stw_init_screen(HDC hdc);
+ 
++void
++stw_destroy_screen(HDC hdc);
++
+ struct stw_device *
+ stw_get_device(void);
+ 
+diff --git a/src/gallium/frontends/wgl/stw_ext_pbuffer.c b/src/gallium/frontends/wgl/stw_ext_pbuffer.c
+index d45a37359bc..64470cd7eea 100644
+--- a/src/gallium/frontends/wgl/stw_ext_pbuffer.c
++++ b/src/gallium/frontends/wgl/stw_ext_pbuffer.c
+@@ -48,7 +48,7 @@
+ static LRESULT CALLBACK
+ WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
+ {
+-#ifndef _GAMING_XBOX
++#if !defined _GAMING_XBOX && !defined _XBOX_UWP
+     MINMAXINFO *pMMI;
+     switch (uMsg) {
+     case WM_GETMINMAXINFO:
+@@ -70,6 +70,7 @@ WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
+ struct stw_framebuffer *
+ stw_pbuffer_create(const struct stw_pixelformat_info *pfi, int iWidth, int iHeight, struct pipe_frontend_screen *fscreen)
+ {
++#ifndef _XBOX_UWP
+    static bool first = true;
+ 
+    /*
+@@ -80,7 +81,7 @@ stw_pbuffer_create(const struct stw_pixelformat_info *pfi, int iWidth, int iHeig
+       WNDCLASS wc;
+       memset(&wc, 0, sizeof wc);
+       wc.hbrBackground = (HBRUSH) (COLOR_BTNFACE + 1);
+-#ifndef _GAMING_XBOX
++#if !defined _GAMING_XBOX && !defined _XBOX_UWP
+       wc.hCursor = LoadCursor(NULL, IDC_ARROW);
+       wc.hIcon = LoadIcon(NULL, IDI_APPLICATION);
+ #endif
+@@ -90,7 +91,7 @@ stw_pbuffer_create(const struct stw_pixelformat_info *pfi, int iWidth, int iHeig
+       RegisterClass(&wc);
+       first = false;
+    }
+-
++#endif
+    DWORD dwExStyle = 0;
+    DWORD dwStyle = WS_CLIPSIBLINGS | WS_CLIPCHILDREN;
+ 
+diff --git a/src/gallium/frontends/wgl/stw_framebuffer.c b/src/gallium/frontends/wgl/stw_framebuffer.c
+index 79f4705f344..4b15862e89e 100644
+--- a/src/gallium/frontends/wgl/stw_framebuffer.c
++++ b/src/gallium/frontends/wgl/stw_framebuffer.c
+@@ -178,7 +178,9 @@ stw_framebuffer_get_size(struct stw_framebuffer *fb)
+ 
+    client_pos.x = 0;
+    client_pos.y = 0;
+-#ifndef _GAMING_XBOX
++
++//TODO: This might be necessary for multi-window UWP applications?
++#if !defined _GAMING_XBOX && !defined _XBOX_UWP
+    if (ClientToScreen(fb->hWnd, &client_pos) &&
+        GetWindowRect(fb->hWnd, &window_rect)) {
+       fb->client_rect.left = client_pos.x - window_rect.left;
+@@ -206,7 +208,7 @@ stw_framebuffer_get_size(struct stw_framebuffer *fb)
+ }
+ 
+ 
+-#ifndef _GAMING_XBOX
++#if !defined _GAMING_XBOX && !defined _XBOX_UWP
+ /**
+  * @sa http://msdn.microsoft.com/en-us/library/ms644975(VS.85).aspx
+  * @sa http://msdn.microsoft.com/en-us/library/ms644960(VS.85).aspx
+@@ -266,7 +268,7 @@ stw_call_window_proc(int nCode, WPARAM wParam, LPARAM lParam)
+ 
+    return CallNextHookEx(tls_data->hCallWndProcHook, nCode, wParam, lParam);
+ }
+-#else
++#elif !defined _XBOX_UWP
+ LRESULT CALLBACK
+ stw_call_window_proc_xbox(HWND hWnd, UINT message,
+                           WPARAM wParam, LPARAM lParam)
+diff --git a/src/gallium/frontends/wgl/stw_framebuffer.h b/src/gallium/frontends/wgl/stw_framebuffer.h
+index bb3c242b283..d77d8747125 100644
+--- a/src/gallium/frontends/wgl/stw_framebuffer.h
++++ b/src/gallium/frontends/wgl/stw_framebuffer.h
+@@ -133,7 +133,7 @@ struct stw_framebuffer
+    int swap_interval;
+    int64_t prev_swap_time;
+ 
+-#ifdef _GAMING_XBOX
++#if defined _GAMING_XBOX
+    /* For the WndProc hook chain */
+    WNDPROC prev_wndproc;
+ #endif
+diff --git a/src/gallium/frontends/wgl/stw_gdishim.h b/src/gallium/frontends/wgl/stw_gdishim.h
+index de3bbe0d782..9372730d720 100644
+--- a/src/gallium/frontends/wgl/stw_gdishim.h
++++ b/src/gallium/frontends/wgl/stw_gdishim.h
+@@ -28,6 +28,11 @@
+ #ifndef STW_GDISHIM_H
+ #define STW_GDISHIM_H
+ 
++#ifdef _XBOX_UWP
++#include "../../../gallium/winsys/uwp/uwpgdi.h"
++#include "../../../gallium/winsys/uwp/gdi_uwp.h"
++#endif
++
+ #ifdef _GAMING_XBOX
+ 
+ #include <windows.h>
+diff --git a/src/gallium/frontends/wgl/stw_getprocaddress.c b/src/gallium/frontends/wgl/stw_getprocaddress.c
+index b879ad0386d..b15c249d799 100644
+--- a/src/gallium/frontends/wgl/stw_getprocaddress.c
++++ b/src/gallium/frontends/wgl/stw_getprocaddress.c
+@@ -54,17 +54,24 @@ static const struct stw_extension_entry stw_extension_entries[] = {
+    /* WGL_ARB_extensions_string */
+    STW_EXTENSION_ENTRY( wglGetExtensionsStringARB ),
+ 
++
++//TODO: I still have to map concepts here
++#ifndef _XBOX_UWP
+    /* WGL_ARB_pbuffer */
+    STW_EXTENSION_ENTRY( wglCreatePbufferARB ),
+    STW_EXTENSION_ENTRY( wglGetPbufferDCARB ),
+    STW_EXTENSION_ENTRY( wglReleasePbufferDCARB ),
+    STW_EXTENSION_ENTRY( wglDestroyPbufferARB ),
+    STW_EXTENSION_ENTRY( wglQueryPbufferARB ),
++#endif
+ 
++//TODO: I still have to map concepts here
++//#ifndef _XBOX_UWP
+    /* WGL_ARB_pixel_format */
+    STW_EXTENSION_ENTRY( wglChoosePixelFormatARB ),
+    STW_EXTENSION_ENTRY( wglGetPixelFormatAttribfvARB ),
+    STW_EXTENSION_ENTRY( wglGetPixelFormatAttribivARB ),
++//#endif
+ 
+    /* WGL_EXT_extensions_string */
+    STW_EXTENSION_ENTRY( wglGetExtensionsStringEXT ),
+diff --git a/src/gallium/frontends/wgl/stw_tls.c b/src/gallium/frontends/wgl/stw_tls.c
+index 3bded9d2b70..dcf446f1146 100644
+--- a/src/gallium/frontends/wgl/stw_tls.c
++++ b/src/gallium/frontends/wgl/stw_tls.c
+@@ -73,7 +73,7 @@ stw_tls_init(void)
+     * XXX: Except for the current thread since it there is an explicit
+     * stw_tls_init_thread() call for it later on.
+     */
+-#ifndef _GAMING_XBOX
++#if !defined _GAMING_XBOX && !defined _XBOX_UWP
+    DWORD dwCurrentProcessId = GetCurrentProcessId();
+    DWORD dwCurrentThreadId = GetCurrentThreadId();
+    HANDLE hSnapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, dwCurrentProcessId);
+@@ -127,7 +127,7 @@ stw_tls_data_create(DWORD dwThreadId)
+ 
+    data->dwThreadId = dwThreadId;
+ 
+-#ifndef _GAMING_XBOX
++#if !defined _GAMING_XBOX && !defined _XBOX_UWP
+    data->hCallWndProcHook = SetWindowsHookEx(WH_CALLWNDPROC,
+                                              stw_call_window_proc,
+                                              NULL,
+@@ -165,7 +165,7 @@ stw_tls_data_destroy(struct stw_tls_data *data)
+       debug_printf("%s(0x%04lx)\n", __func__, data->dwThreadId);
+    }
+ 
+-#ifndef _GAMING_XBOX
++#if !defined _GAMING_XBOX && !defined _XBOX_UWP
+    if (data->hCallWndProcHook) {
+       UnhookWindowsHookEx(data->hCallWndProcHook);
+       data->hCallWndProcHook = NULL;
+diff --git a/src/gallium/meson.build b/src/gallium/meson.build
+index 67011f56b9f..bbd0ff7ffbc 100644
+--- a/src/gallium/meson.build
++++ b/src/gallium/meson.build
+@@ -44,6 +44,11 @@ if with_platform_windows
+ else
+   libwsgdi = null_dep
+ endif
++if with_uwp
++  subdir('winsys/uwp')
++else
++  libgdi_uwp = declare_dependency()
++endif  
+ subdir('winsys/sw/wrapper')
+ if with_platform_haiku
+   subdir('winsys/sw/hgl')
+diff --git a/src/gallium/targets/libgl-gdi/stw_wgl.c b/src/gallium/targets/libgl-gdi/stw_wgl.c
+index d285f70378b..d0988413013 100644
+--- a/src/gallium/targets/libgl-gdi/stw_wgl.c
++++ b/src/gallium/targets/libgl-gdi/stw_wgl.c
+@@ -43,10 +43,10 @@
+ 
+ #include "util/u_debug.h"
+ #include "stw_gdishim.h"
++#include "stw_wgl.h"
+ #include "gldrv.h"
+ #include "stw_context.h"
+ #include "stw_pixelformat.h"
+-#include "stw_wgl.h"
+ #include "stw_ext_context.h"
+ 
+ WINGDIAPI BOOL APIENTRY
+@@ -224,7 +224,7 @@ wglUseFontBitmapsW(
+    DWORD count,
+    DWORD listBase )
+ {
+-#ifndef _GAMING_XBOX
++#if !defined _GAMING_XBOX && !defined _XBOX_UWP
+    GLYPHMETRICS gm;
+    MAT2 tra;
+    FIXED one, minus_one, zero;
+@@ -277,7 +277,7 @@ wglUseFontBitmapsW(
+    return result;
+ #else
+    return false;
+-#endif /* _GAMING_XBOX */
++#endif /* _GAMING_XBOX && !defined _XBOX_UWP */
+ }
+ 
+ WINGDIAPI BOOL APIENTRY
+diff --git a/src/gallium/targets/wgl/dummy_uwp.cpp b/src/gallium/targets/wgl/dummy_uwp.cpp
+new file mode 100644
+index 00000000000..e69de29bb2d
+diff --git a/src/gallium/targets/wgl/gallium_wgl.def.in b/src/gallium/targets/wgl/gallium_wgl.def.in
+index 412225f631f..4bebbedb02f 100644
+--- a/src/gallium/targets/wgl/gallium_wgl.def.in
++++ b/src/gallium/targets/wgl/gallium_wgl.def.in
+@@ -30,6 +30,7 @@ stw_get_current_dc
+ stw_pixelformat_choose
+ stw_pixelformat_get
+ stw_pixelformat_get_info
++stw_pixelformat_get_count
+ stw_override_opengl32_entry_points
+ stw_create_context_attribs
+ stw_destroy_context
+@@ -53,3 +54,16 @@ stw_interop_flush_objects
+ 
+ _mesa_glapi_get_proc_address
+ _mesa_glapi_get_dispatch
++
++; UWP GDI stub functions - exported so EGL can use them
++; these replace Win32 GDI functions that aren't available on UWP
++GetDC
++ReleaseDC
++GetClientRect
++DestroyWindow
++GetPixelFormat
++DescribePixelFormat
++SetPixelFormat
++WindowFromDC
++CreateWindowEx
++AdjustWindowRectEx
+diff --git a/src/gallium/targets/wgl/meson.build b/src/gallium/targets/wgl/meson.build
+index 3a194b323d6..c5f369a456f 100644
+--- a/src/gallium/targets/wgl/meson.build
++++ b/src/gallium/targets/wgl/meson.build
+@@ -13,14 +13,14 @@ wgl_def = custom_target(
+ gallium_wgl_name = get_option('gallium-wgl-dll-name')
+ libgallium_wgl = shared_library(
+   gallium_wgl_name,
+-  ['wgl.c'],
++  ['wgl.c','dummy_uwp.cpp'],
+   vs_module_defs : wgl_def,
+   include_directories : [
+     inc_include, inc_src, inc_mesa, inc_gallium, inc_gallium_aux, inc_wgl, inc_gallium_winsys, inc_gallium_winsys_sw, inc_gallium_drivers,
+   ],
+-  link_whole : [libwgl],
++  link_whole : [libwgl, libgdi_uwp],
+   link_with : [
+-    libgallium, libglsl, libmesa, libwsgdi, libglapi_bridge, libglapi, libgalliumvl_stub,
++    libgallium, libglsl, libmesa, libwsgdi, libglapi_bridge, libglapi, libgalliumvl_stub, libgdi_uwp
+   ],
+   dependencies : [
+     dep_ws2_32, idep_nir, idep_mesautil, driver_swrast,
+diff --git a/src/gallium/targets/wgl/wgl.c b/src/gallium/targets/wgl/wgl.c
+index 75ec547cfd7..1dda6701b64 100644
+--- a/src/gallium/targets/wgl/wgl.c
++++ b/src/gallium/targets/wgl/wgl.c
+@@ -37,7 +37,9 @@
+ #include <windows.h>
+ 
+ #include "util/u_debug.h"
++#include "stw_gdishim.h"
+ #include "stw_winsys.h"
++#include "frontend/sw_winsys.h"
+ #include "stw_device.h"
+ #include "gdi/gdi_sw_winsys.h"
+ #include "pipe/p_screen.h"
+@@ -66,6 +68,7 @@
+ #ifdef GALLIUM_LLVMPIPE
+ static bool use_llvmpipe = false;
+ #endif
++#include <pipebuffer\pb_cache.h>
+ #ifdef GALLIUM_D3D12
+ static bool use_d3d12 = false;
+ #endif
+diff --git a/src/gallium/winsys/d3d12/wgl/d3d12_wgl_framebuffer.cpp b/src/gallium/winsys/d3d12/wgl/d3d12_wgl_framebuffer.cpp
+index ba011271ab1..235a53d4393 100644
+--- a/src/gallium/winsys/d3d12/wgl/d3d12_wgl_framebuffer.cpp
++++ b/src/gallium/winsys/d3d12/wgl/d3d12_wgl_framebuffer.cpp
+@@ -199,6 +199,7 @@ d3d12_wgl_framebuffer_resize(stw_winsys_framebuffer *fb,
+             return;
+          }
+       } else {
++#ifndef _XBOX_UWP
+          if (FAILED(screen->factory->CreateSwapChainForHwnd(
+             screen->base.cmdqueue,
+             framebuffer->window,
+@@ -209,14 +210,30 @@ d3d12_wgl_framebuffer_resize(stw_winsys_framebuffer *fb,
+             debug_printf("D3D12: failed to create swapchain\n");
+             return;
+          }
++#else
++         if (FAILED(screen->factory->CreateSwapChainForCoreWindow(
++            screen->base.cmdqueue,
++            reinterpret_cast<IUnknown*>(framebuffer->window),
++            &desc,
++            nullptr,
++            &swapchain1))) {
++            debug_printf("D3D12: failed to create swapchain\n");
++            return;
++         }
++#endif
+       }
+ 
+       swapchain1.As(&framebuffer->swapchain);
+ 
++#ifndef _XBOX_UWP
++      screen->factory->MakeWindowAssociation(framebuffer->window,
++                                             DXGI_MWA_NO_WINDOW_CHANGES | DXGI_MWA_NO_ALT_ENTER | DXGI_MWA_NO_PRINT_SCREEN);
++
+       framebuffer->waitable_object = framebuffer->swapchain->GetFrameLatencyWaitableObject();
+       WaitForSingleObject(framebuffer->waitable_object, INFINITE);
+ 
+       framebuffer->swapchain->SetMaximumFrameLatency(framebuffer->latency);
++#endif
+    }
+    else {
+       struct pipe_fence_handle *fence = NULL;
+diff --git a/src/gallium/winsys/d3d12/wgl/d3d12_wgl_framebuffer_uwp.cpp b/src/gallium/winsys/d3d12/wgl/d3d12_wgl_framebuffer_uwp.cpp
+new file mode 100644
+index 00000000000..be5a43c72e2
+--- /dev/null
++++ b/src/gallium/winsys/d3d12/wgl/d3d12_wgl_framebuffer_uwp.cpp
+@@ -0,0 +1,279 @@
++/*
++ * Copyright © Microsoft Corporation
++ *
++ * Permission is hereby granted, free of charge, to any person obtaining a
++ * copy of this software and associated documentation files (the "Software"),
++ * to deal in the Software without restriction, including without limitation
++ * the rights to use, copy, modify, merge, publish, distribute, sublicense,
++ * and/or sell copies of the Software, and to permit persons to whom the
++ * Software is furnished to do so, subject to the following conditions:
++ *
++ * The above copyright notice and this permission notice (including the next
++ * paragraph) shall be included in all copies or substantial portions of the
++ * Software.
++ *
++ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
++ * THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
++ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
++ * FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
++ * IN THE SOFTWARE.
++ */
++
++#include "d3d12_wgl_public.h"
++
++#include <new>
++
++#include <windows.h>
++#include <dxgi1_4.h>
++#include <dxgi1_5.h>
++#include <directx/d3d12.h>
++#include <wrl.h>
++#include <dxguids/dxguids.h>
++
++#include "util/u_memory.h"
++#include "util/u_inlines.h"
++#include "frontend/api.h"
++#include "frontend/winsys_handle.h"
++
++#include "stw_device.h"
++#include "stw_pixelformat.h"
++#include "stw_winsys.h"
++
++#include "d3d12/d3d12_format.h"
++#include "d3d12/d3d12_resource.h"
++#include "d3d12/d3d12_screen.h"
++
++using Microsoft::WRL::ComPtr;
++constexpr uint32_t num_buffers = 2;
++
++struct d3d12_wgl_framebuffer {
++   struct stw_winsys_framebuffer base;
++
++   struct d3d12_screen *screen;
++   enum pipe_format pformat;
++   HWND window;
++   ComPtr<IDXGISwapChain3> swapchain;
++   ID3D12Resource *images[num_buffers];
++   pipe_resource *buffers[num_buffers];
++};
++
++static struct d3d12_wgl_framebuffer *
++d3d12_wgl_framebuffer(struct stw_winsys_framebuffer *fb)
++{
++   return (struct d3d12_wgl_framebuffer *)fb;
++}
++
++static void
++d3d12_wgl_framebuffer_release_buffers(struct d3d12_wgl_framebuffer *framebuffer)
++{
++   for (int i = 0; i < num_buffers; ++i) {
++      if (framebuffer->buffers[i]) {
++         d3d12_resource_release(d3d12_resource(framebuffer->buffers[i]));
++         pipe_resource_reference(&framebuffer->buffers[i], NULL);
++      }
++      if (framebuffer->images[i]) {
++         framebuffer->images[i]->Release();
++         framebuffer->images[i] = NULL;
++      }
++   }
++}
++
++static bool
++d3d12_wgl_framebuffer_wrap_buffers(struct d3d12_wgl_framebuffer *framebuffer)
++{
++   auto pscreen = &framebuffer->screen->base;
++
++   for (int i = 0; i < num_buffers; ++i) {
++      ID3D12Resource *res = NULL;
++      if (FAILED(framebuffer->swapchain->GetBuffer(i, IID_PPV_ARGS(&res))) || !res)
++         return false;
++
++      framebuffer->images[i] = res;
++
++      struct winsys_handle handle;
++      memset(&handle, 0, sizeof(handle));
++      handle.type = WINSYS_HANDLE_TYPE_D3D12_RES;
++      handle.format = framebuffer->pformat;
++      handle.com_obj = res;
++
++      D3D12_RESOURCE_DESC res_desc = GetDesc(res);
++
++      struct pipe_resource templ;
++      memset(&templ, 0, sizeof(templ));
++      templ.target = PIPE_TEXTURE_2D;
++      templ.format = framebuffer->pformat;
++      templ.width0 = res_desc.Width;
++      templ.height0 = res_desc.Height;
++      templ.depth0 = 1;
++      templ.array_size = res_desc.DepthOrArraySize;
++      templ.nr_samples = res_desc.SampleDesc.Count;
++      templ.last_level = res_desc.MipLevels - 1;
++      templ.bind = PIPE_BIND_DISPLAY_TARGET | PIPE_BIND_RENDER_TARGET;
++      templ.usage = PIPE_USAGE_DEFAULT;
++      templ.flags = 0;
++
++      pipe_resource_reference(&framebuffer->buffers[i],
++         pscreen->resource_from_handle(pscreen, &templ, &handle,
++            PIPE_HANDLE_USAGE_FRAMEBUFFER_WRITE));
++      if (!framebuffer->buffers[i])
++         return false;
++   }
++
++   return true;
++}
++
++static void
++d3d12_wgl_framebuffer_destroy(struct stw_winsys_framebuffer *fb,
++                              pipe_context *ctx)
++{
++   struct d3d12_wgl_framebuffer *framebuffer = d3d12_wgl_framebuffer(fb);
++   struct pipe_fence_handle *fence = NULL;
++
++   if (ctx) {
++      /* Ensure all resources are flushed */
++      ctx->flush(ctx, &fence, PIPE_FLUSH_HINT_FINISH);
++      if (fence) {
++         ctx->screen->fence_finish(ctx->screen, ctx, fence, OS_TIMEOUT_INFINITE);
++         ctx->screen->fence_reference(ctx->screen, &fence, NULL);
++      }
++   }
++
++   d3d12_wgl_framebuffer_release_buffers(framebuffer);
++
++   delete framebuffer;
++}
++
++static void
++d3d12_wgl_framebuffer_resize(stw_winsys_framebuffer *fb,
++                             pipe_context *ctx,
++                             pipe_resource *templ)
++{
++   struct d3d12_wgl_framebuffer *framebuffer = d3d12_wgl_framebuffer(fb);
++   struct d3d12_dxgi_screen *screen = d3d12_dxgi_screen(framebuffer->screen);
++
++   DXGI_SWAP_CHAIN_DESC1 desc = {};
++   desc.BufferCount = num_buffers;
++   desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT | DXGI_USAGE_SHADER_INPUT;
++   desc.Flags = DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING;
++   desc.Format = d3d12_get_format(templ->format);
++   desc.Width = templ->width0;
++   desc.Height = templ->height0;
++   desc.SampleDesc.Count = 1;
++   desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
++
++   framebuffer->pformat = templ->format;
++
++   if (!framebuffer->swapchain) {
++      ComPtr<IDXGISwapChain1> swapchain1;
++      if (FAILED(screen->factory->CreateSwapChainForCoreWindow(
++         screen->base.cmdqueue,
++         reinterpret_cast<IUnknown *>(framebuffer->window),
++         &desc,
++         nullptr,
++         &swapchain1))) {
++         debug_printf("D3D12: failed to create swapchain");
++         return;
++      }
++
++      swapchain1.As(&framebuffer->swapchain);
++
++#ifdef UWP_HDR
++      ComPtr<IDXGISwapChain4> swap_chain4;
++      if (SUCCEEDED(swapchain1.As(&swap_chain4)))
++         swap_chain4->SetColorSpace1(DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709);
++#endif
++   } else {
++      struct pipe_fence_handle *fence = NULL;
++
++      /* Ensure all resources are flushed */
++      ctx->flush(ctx, &fence, PIPE_FLUSH_HINT_FINISH);
++      if (fence) {
++         ctx->screen->fence_finish(ctx->screen, ctx, fence, OS_TIMEOUT_INFINITE);
++         ctx->screen->fence_reference(ctx->screen, &fence, NULL);
++      }
++
++      d3d12_wgl_framebuffer_release_buffers(framebuffer);
++
++      if (FAILED(framebuffer->swapchain->ResizeBuffers(num_buffers, desc.Width, desc.Height, desc.Format, desc.Flags))) {
++         debug_printf("D3D12: failed to resize swapchain");
++         return;
++      }
++   }
++
++   if (!d3d12_wgl_framebuffer_wrap_buffers(framebuffer)) {
++      debug_printf("D3D12: failed to wrap swapchain buffers");
++      d3d12_wgl_framebuffer_release_buffers(framebuffer);
++   }
++}
++
++static bool
++d3d12_wgl_framebuffer_present(stw_winsys_framebuffer *fb, int interval)
++{
++   auto framebuffer = d3d12_wgl_framebuffer(fb);
++   if (!framebuffer->swapchain) {
++      debug_printf("D3D12: Cannot present; no swapchain");
++      return false;
++   }
++
++   if (interval < 1)
++      return S_OK == framebuffer->swapchain->Present(0, DXGI_PRESENT_ALLOW_TEARING);
++   else
++      return S_OK == framebuffer->swapchain->Present(interval, 0);
++}
++
++static struct pipe_resource *
++d3d12_wgl_framebuffer_get_resource(struct stw_winsys_framebuffer *pframebuffer,
++                                   st_attachment_type statt)
++{
++   auto framebuffer = d3d12_wgl_framebuffer(pframebuffer);
++
++   if (!framebuffer->swapchain)
++      return nullptr;
++
++   UINT index = framebuffer->swapchain->GetCurrentBackBufferIndex();
++   if (statt == ST_ATTACHMENT_FRONT_LEFT)
++      index = !index;
++
++   if (!framebuffer->buffers[index])
++      return nullptr;
++
++   pipe_reference(NULL, &framebuffer->buffers[index]->reference);
++   return framebuffer->buffers[index];
++}
++
++struct stw_winsys_framebuffer *
++d3d12_wgl_create_framebuffer(struct pipe_screen *screen,
++                             HWND hWnd,
++                             int iPixelFormat)
++{
++   const struct stw_pixelformat_info *pfi =
++      stw_pixelformat_get_info(iPixelFormat);
++   if (!(pfi->pfd.dwFlags & PFD_DOUBLEBUFFER) ||
++       (pfi->pfd.dwFlags & PFD_SUPPORT_GDI))
++      return NULL;
++
++   if (pfi->stvis.color_format != PIPE_FORMAT_B8G8R8A8_UNORM &&
++       pfi->stvis.color_format != PIPE_FORMAT_R8G8B8A8_UNORM &&
++       pfi->stvis.color_format != PIPE_FORMAT_R10G10B10A2_UNORM &&
++       pfi->stvis.color_format != PIPE_FORMAT_R16G16B16A16_FLOAT)
++      return NULL;
++
++   struct d3d12_wgl_framebuffer *fb = CALLOC_STRUCT(d3d12_wgl_framebuffer);
++   if (!fb)
++      return NULL;
++
++   new (fb) struct d3d12_wgl_framebuffer();
++
++   fb->window = hWnd;
++   fb->screen = d3d12_screen(screen);
++   fb->images[0] = NULL;
++   fb->images[1] = NULL;
++   fb->base.destroy = d3d12_wgl_framebuffer_destroy;
++   fb->base.resize = d3d12_wgl_framebuffer_resize;
++   fb->base.present = d3d12_wgl_framebuffer_present;
++   fb->base.get_resource = d3d12_wgl_framebuffer_get_resource;
++
++   return &fb->base;
++}
+diff --git a/src/gallium/winsys/d3d12/wgl/meson.build b/src/gallium/winsys/d3d12/wgl/meson.build
+index c2c5de3aa88..5605bcda48a 100644
+--- a/src/gallium/winsys/d3d12/wgl/meson.build
++++ b/src/gallium/winsys/d3d12/wgl/meson.build
+@@ -4,6 +4,8 @@
+ files_libd3d12winsys = files('d3d12_wgl_winsys.c')
+ if target_machine.system().startswith('Gaming.Xbox')
+   files_libd3d12winsys += files('d3d12_wgl_framebuffer_xbox.cpp')
++elif with_uwp
++  files_libd3d12winsys += files('d3d12_wgl_framebuffer_uwp.cpp')
+ else
+   files_libd3d12winsys += files('d3d12_wgl_framebuffer.cpp')
+ endif
+diff --git a/src/gallium/winsys/sw/gdi/gdi_sw_winsys.c b/src/gallium/winsys/sw/gdi/gdi_sw_winsys.c
+index 3c433935e1a..999686d9089 100644
+--- a/src/gallium/winsys/sw/gdi/gdi_sw_winsys.c
++++ b/src/gallium/winsys/sw/gdi/gdi_sw_winsys.c
+@@ -240,12 +240,15 @@ gdi_sw_display( struct sw_winsys *winsys,
+                 struct sw_displaytarget *dt,
+                 HDC hDC )
+ {
++//TODO: do we really need this on UWP?
++#ifndef _XBOX_UWP
+     struct gdi_sw_displaytarget *gdt = gdi_sw_displaytarget(dt);
+ 
+     StretchDIBits(hDC,
+                   0, 0, gdt->width, gdt->height,
+                   0, 0, gdt->width, gdt->height,
+                   gdt->data, (BITMAPINFO *)&gdt->bmi, 0, SRCCOPY);
++#endif
+ }
+ 
+ static void
+diff --git a/src/gallium/winsys/uwp/gdi_uwp.cpp b/src/gallium/winsys/uwp/gdi_uwp.cpp
+new file mode 100644
+index 00000000000..4000c6b3c0b
+--- /dev/null
++++ b/src/gallium/winsys/uwp/gdi_uwp.cpp
+@@ -0,0 +1,161 @@
++#include "gdi_uwp.h"
++
++#include "..\..\frontends\wgl\stw_pixelformat.h"
++#include "..\..\frontends/wgl/stw_winsys.h"
++
++#include <wrl.h>
++#include <wrl/client.h>
++#include <dxgi1_4.h>
++#include <d3d12.h>
++#include <memory>
++#include <vector>
++
++#include "util/uwp_util.h"
++
++static int iPixelFormat = 0;
++BOOL WINAPI GetClientRect( _In_ HWND hWnd, _Out_ LPRECT lpRect)
++{
++   if (nullptr != lpRect)
++   {
++      lpRect->top = 0;
++      lpRect->bottom = uwp_get_height();
++      lpRect->left = 0;
++      lpRect->right = uwp_get_width();
++      return TRUE;
++   }
++   return FALSE;
++}
++
++/*There is only a single corewindow in our model, and we don't even have control over it*/
++
++HWND
++WINAPI
++WindowFromDC(
++   _In_ HDC hDC)
++{
++   return (HWND)reinterpret_cast<IUnknown*>(uwp_get_window_reference());
++}
++
++HDC
++WINAPI
++GetDC(
++   _In_opt_ HWND hWnd)
++{
++   return (HDC)hWnd;
++}
++
++int
++WINAPI
++ReleaseDC(
++   _In_opt_ HWND hWnd,
++   _In_ HDC hDC)
++{
++   iPixelFormat = 0;
++   return 1;
++}
++
++int WINAPI GetPixelFormat(HDC hdc)
++{
++   if (iPixelFormat == 0)
++   {
++      int count = stw_pixelformat_get_count(hdc);
++      if (count <= 0)
++      {
++         return 0;
++      }
++      for (iPixelFormat = 1; iPixelFormat <= count; ++iPixelFormat)
++      {
++         const struct stw_pixelformat_info * info = stw_pixelformat_get_info(iPixelFormat);
++
++#ifdef UWP_HDR
++         //Initialize to DXGI_FORMAT_R10G10B10A2_UNORM
++         if (info &&
++            info->stvis.color_format == PIPE_FORMAT_R10G10B10A2_UNORM &&
++            info->pfd.cStencilBits > 0 &&
++            info->pfd.dwFlags & PFD_DOUBLEBUFFER)
++         {
++            break;
++         }
++#else
++         //Initialize to DXGI_FORMAT_B8G8R8A8_UNORM
++         if (info && 
++            info->stvis.color_format == PIPE_FORMAT_B8G8R8A8_UNORM &&
++            info->pfd.cStencilBits > 0 &&
++            info->pfd.dwFlags & PFD_DOUBLEBUFFER)
++         {
++            break;
++         }
++#endif
++      }
++   }
++   return iPixelFormat;
++}
++
++int DescribePixelFormat(
++   HDC                     hdc,
++   int                     iPixelFormat,
++   UINT                    nBytes,
++   LPPIXELFORMATDESCRIPTOR ppfd
++)
++{
++
++   if (iPixelFormat > 0)
++   {
++      const struct stw_pixelformat_info * info = stw_pixelformat_get_info(iPixelFormat);
++      if (info && ppfd)
++      {
++         *ppfd = info->pfd;
++         return TRUE;
++      }
++   }
++   return FALSE;
++}
++
++BOOL SetPixelFormat(
++   HDC                         hdc,
++   int                         format,
++   const PIXELFORMATDESCRIPTOR* ppfd
++)
++{
++   //hmmm, do we have to replace pfd?
++   iPixelFormat = format;
++   return TRUE;
++}
++
++HWND
++WINAPI
++CreateWindowEx(
++   _In_ DWORD dwExStyle,
++   _In_opt_ LPCSTR lpClassName,
++   _In_opt_ LPCSTR lpWindowName,
++   _In_ DWORD dwStyle,
++   _In_ int X,
++   _In_ int Y,
++   _In_ int nWidth,
++   _In_ int nHeight,
++   _In_opt_ HWND hWndParent,
++   _In_opt_ HMENU hMenu,
++   _In_opt_ HINSTANCE hInstance,
++   _In_opt_ LPVOID lpParam)
++{
++   return NULL;
++}
++
++BOOL
++WINAPI
++AdjustWindowRectEx(
++   _Inout_ LPRECT lpRect,
++   _In_ DWORD dwStyle,
++   _In_ BOOL bMenu,
++   _In_ DWORD dwExStyle)
++{
++   return TRUE;
++}
++
++BOOL
++WINAPI
++DestroyWindow(
++   _In_ HWND hWnd)
++{
++   return TRUE;
++}
+diff --git a/src/gallium/winsys/uwp/gdi_uwp.h b/src/gallium/winsys/uwp/gdi_uwp.h
+new file mode 100644
+index 00000000000..400129f0050
+--- /dev/null
++++ b/src/gallium/winsys/uwp/gdi_uwp.h
+@@ -0,0 +1,168 @@
++#pragma once
++
++#include <Windows.h>
++
++/* Layer plane descriptor */
++typedef struct tagLAYERPLANEDESCRIPTOR { // lpd
++   WORD  nSize;
++   WORD  nVersion;
++   DWORD dwFlags;
++   BYTE  iPixelType;
++   BYTE  cColorBits;
++   BYTE  cRedBits;
++   BYTE  cRedShift;
++   BYTE  cGreenBits;
++   BYTE  cGreenShift;
++   BYTE  cBlueBits;
++   BYTE  cBlueShift;
++   BYTE  cAlphaBits;
++   BYTE  cAlphaShift;
++   BYTE  cAccumBits;
++   BYTE  cAccumRedBits;
++   BYTE  cAccumGreenBits;
++   BYTE  cAccumBlueBits;
++   BYTE  cAccumAlphaBits;
++   BYTE  cDepthBits;
++   BYTE  cStencilBits;
++   BYTE  cAuxBuffers;
++   BYTE  iLayerPlane;
++   BYTE  bReserved;
++   COLORREF crTransparent;
++} LAYERPLANEDESCRIPTOR, * PLAYERPLANEDESCRIPTOR, FAR* LPLAYERPLANEDESCRIPTOR;
++
++/* WGL */
++typedef struct _WGLSWAP
++{
++   HDC hdc;
++   UINT uiFlags;
++} WGLSWAP;
++
++#define WGL_SWAPMULTIPLE_MAX 16
++
++WINGDIAPI DWORD WINAPI
++wglSwapMultipleBuffers(UINT n,
++   CONST WGLSWAP* ps);
++
++WINGDIAPI BOOL  WINAPI wglDeleteContext(HGLRC);
++
++/* wglSwapLayerBuffers flags */
++#define WGL_SWAP_MAIN_PLANE     0x00000001
++
++/* Glyph Info */
++
++typedef struct tagGLYPHMETRICSFLOAT {
++   FLOAT      gmfBlackBoxX;
++   FLOAT      gmfBlackBoxY;
++   FLOAT gmfptGlyphOriginX;
++   FLOAT gmfptGlyphOriginY;
++   FLOAT      gmfCellIncX;
++   FLOAT      gmfCellIncY;
++} GLYPHMETRICSFLOAT, * PGLYPHMETRICSFLOAT, * LPGLYPHMETRICSFLOAT;
++
++/* Bitmap Header */
++
++typedef long FXPT2DOT30;
++
++typedef struct {
++   DWORD        bV5Size;
++   LONG         bV5Width;
++   LONG         bV5Height;
++   WORD         bV5Planes;
++   WORD         bV5BitCount;
++   DWORD        bV5Compression;
++   DWORD        bV5SizeImage;
++   LONG         bV5XPelsPerMeter;
++   LONG         bV5YPelsPerMeter;
++   DWORD        bV5ClrUsed;
++   DWORD        bV5ClrImportant;
++   DWORD        bV5RedMask;
++   DWORD        bV5GreenMask;
++   DWORD        bV5BlueMask;
++   DWORD        bV5AlphaMask;
++   DWORD        bV5CSType;
++   CIEXYZTRIPLE bV5Endpoints;
++   DWORD        bV5GammaRed;
++   DWORD        bV5GammaGreen;
++   DWORD        bV5GammaBlue;
++   DWORD        bV5Intent;
++   DWORD        bV5ProfileData;
++   DWORD        bV5ProfileSize;
++   DWORD        bV5Reserved;
++} BITMAPV5HEADER, * LPBITMAPV5HEADER, * PBITMAPV5HEADER;
++
++WINGDIAPI BOOL  WINAPI wglDeleteContext(HGLRC);
++
++void StretchDIBits(HDC hdc, unsigned int xDest, unsigned int yDest, unsigned int DestWidth, unsigned int DestHeight, unsigned int xSrc, unsigned int ySrc, unsigned int SrcWidth, unsigned int SrcHeight, void* lpBits, void* lpbmi, unsigned int iUsage, DWORD rop);
++
++#ifdef __cplusplus
++extern "C"
++{
++#endif
++
++      HWND
++      WINAPI
++      WindowFromDC(
++         _In_ HDC hDC);
++
++      HDC
++      WINAPI
++      GetDC(
++         _In_opt_ HWND hWnd);
++
++      int
++         WINAPI
++         ReleaseDC(
++            _In_opt_ HWND hWnd,
++            _In_ HDC hDC);
++
++   BOOL
++      WINAPI
++      GetClientRect(
++         _In_ HWND hWnd,
++         _Out_ LPRECT lpRect);
++
++   int   WINAPI GetPixelFormat(_In_ HDC hdc);
++
++   BOOL SetPixelFormat(
++      HDC                         hdc,
++      int                         format,
++      const PIXELFORMATDESCRIPTOR* ppfd);
++
++   int  WINAPI DescribePixelFormat(_In_ HDC hdc,
++      _In_ int iPixelFormat,
++      _In_ UINT nBytes,
++      _Out_writes_bytes_opt_(nBytes) LPPIXELFORMATDESCRIPTOR ppfd);
++
++
++      HWND
++      WINAPI
++      CreateWindowEx(
++         _In_ DWORD dwExStyle,
++         _In_opt_ LPCSTR lpClassName,
++         _In_opt_ LPCSTR lpWindowName,
++         _In_ DWORD dwStyle,
++         _In_ int X,
++         _In_ int Y,
++         _In_ int nWidth,
++         _In_ int nHeight,
++         _In_opt_ HWND hWndParent,
++         _In_opt_ HMENU hMenu,
++         _In_opt_ HINSTANCE hInstance,
++         _In_opt_ LPVOID lpParam);
++
++      BOOL
++      WINAPI
++      AdjustWindowRectEx(
++         _Inout_ LPRECT lpRect,
++         _In_ DWORD dwStyle,
++         _In_ BOOL bMenu,
++         _In_ DWORD dwExStyle);
++
++         BOOL
++         WINAPI
++         DestroyWindow(
++            _In_ HWND hWnd);
++
++#ifdef __cplusplus
++}
++#endif
+diff --git a/src/gallium/winsys/uwp/meson.build b/src/gallium/winsys/uwp/meson.build
+new file mode 100644
+index 00000000000..4f48ab0d711
+--- /dev/null
++++ b/src/gallium/winsys/uwp/meson.build
+@@ -0,0 +1,31 @@
++# Copyright © 2018 NVIDIA CORPORATION
++
++# Permission is hereby granted, free of charge, to any person obtaining a copy
++# of this software and associated documentation files (the "Software"), to deal
++# in the Software without restriction, including without limitation the rights
++# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
++# copies of the Software, and to permit persons to whom the Software is
++# furnished to do so, subject to the following conditions:
++
++# The above copyright notice and this permission notice shall be included in
++# all copies or substantial portions of the Software.
++
++# THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++# IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++# FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
++# AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
++# LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
++# OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
++# SOFTWARE.
++
++libgdi_uwp = static_library(
++  'gdiuwp',
++  ['gdi_uwp.cpp'],
++  include_directories : [
++    inc_include, inc_src, inc_gallium, inc_gallium_aux, inc_gallium_drivers,
++    inc_gallium_winsys
++  ],
++  dependencies: [idep_mesautil, idep_uwputil]
++)
++
++install_headers('uwpgdi.h', 'uwpgdi.h')
+diff --git a/src/gallium/winsys/uwp/uwpgdi.h b/src/gallium/winsys/uwp/uwpgdi.h
+new file mode 100644
+index 00000000000..a977059888b
+--- /dev/null
++++ b/src/gallium/winsys/uwp/uwpgdi.h
+@@ -0,0 +1,30 @@
++#ifndef UWPGDI_H_
++#define UWPGDI_H_
++
++#include <windows.h>
++
++#include <GL/gl.h>
++
++#if !defined(_GDI32_)
++#define WINGDIAPI_UWP __declspec(dllimport)
++#else
++#define WINGDIAPI_UWP __declspec(dllexport)
++#endif
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++// Undeclared APIs exported by libgallium on UWP
++
++WINGDIAPI_UWP HGLRC WINAPI wglCreateContext(HDC);
++WINGDIAPI_UWP BOOL  WINAPI wglDeleteContext(HGLRC);
++WINGDIAPI_UWP BOOL  WINAPI wglMakeCurrent(HDC, HGLRC);
++WINGDIAPI_UWP BOOL APIENTRY wglSwapBuffers(HDC hdc);
++WINGDIAPI_UWP PROC APIENTRY wglGetProcAddress(LPCSTR lpszProc);
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif UWPGDI_H_
+diff --git a/src/mesa/main/fbobject.c b/src/mesa/main/fbobject.c
+index 680bde1d9f5..7335a5919fe 100644
+--- a/src/mesa/main/fbobject.c
++++ b/src/mesa/main/fbobject.c
+@@ -3306,7 +3306,7 @@ check_end_texture_render(struct gl_context *ctx, struct gl_framebuffer *fb)
+ static void
+ bind_framebuffer(GLenum target, GLuint framebuffer)
+ {
+-   struct gl_framebuffer *newDrawFb, *newReadFb;
++   struct gl_framebuffer *newDrawFb = NULL, *newReadFb = NULL;
+    GLboolean bindReadBuf, bindDrawBuf;
+    GET_CURRENT_CONTEXT(ctx);
+ 
+diff --git a/src/mesa/state_tracker/st_cb_copyimage.c b/src/mesa/state_tracker/st_cb_copyimage.c
+index f821ce7932d..7227be25aa4 100644
+--- a/src/mesa/state_tracker/st_cb_copyimage.c
++++ b/src/mesa/state_tracker/st_cb_copyimage.c
+@@ -566,7 +566,7 @@ fallback_copy_image(struct st_context *st,
+ {
+    uint8_t *dst, *src;
+    int dst_stride, src_stride;
+-   struct pipe_transfer *dst_transfer, *src_transfer;
++   struct pipe_transfer *dst_transfer = NULL, *src_transfer = NULL;
+    unsigned line_bytes;
+ 
+    bool dst_is_compressed = dst_image && _mesa_is_format_compressed(dst_image->TexFormat);
+diff --git a/src/microsoft/compiler/dxil_validator.cpp b/src/microsoft/compiler/dxil_validator.cpp
+index fab8c85d9c8..bc1555fcbdf 100644
+--- a/src/microsoft/compiler/dxil_validator.cpp
++++ b/src/microsoft/compiler/dxil_validator.cpp
+@@ -107,7 +107,7 @@ get_validator_version(IDxcValidator *val)
+    return NO_DXIL_VALIDATION;
+ }
+ 
+-#ifndef _GAMING_XBOX
++#if !defined _GAMING_XBOX && !defined _XBOX_UWP
+ static uint64_t
+ get_dll_version(HMODULE mod)
+ {
+@@ -152,7 +152,7 @@ static enum dxil_validator_version
+ get_filtered_validator_version(HMODULE mod, enum dxil_validator_version raw)
+ {
+    switch (raw) {
+-#ifndef _GAMING_XBOX
++#if !defined _GAMING_XBOX && !defined _XBOX_UWP
+    case DXIL_VALIDATOR_1_6: {
+       uint64_t dxil_version = get_dll_version(mod);
+       static constexpr uint64_t known_bad_version =
+diff --git a/src/microsoft/vulkan/dzn_cmd_buffer.c b/src/microsoft/vulkan/dzn_cmd_buffer.c
+index fd85f8812ad..8cbc0d3b7d2 100644
+--- a/src/microsoft/vulkan/dzn_cmd_buffer.c
++++ b/src/microsoft/vulkan/dzn_cmd_buffer.c
+@@ -3244,10 +3244,13 @@ dzn_cmd_buffer_update_pipeline(struct dzn_cmd_buffer *cmdbuf, uint32_t bindpoint
+       cmdbuf->state.pipeline = pipeline;
+    }
+ 
++// Instance masks not supported on UWP driver at time of writing
++#ifndef _XBOX_UWP
+    /* Deferring this until after the pipeline has been set due to an NVIDIA driver bug
+     * when view instancing mask is set with no pipeline bound. */
+    if (view_instance_mask)
+       ID3D12GraphicsCommandList1_SetViewInstanceMask(cmdbuf->cmdlist, view_instance_mask);
++#endif
+ }
+ 
+ static void
+diff --git a/src/microsoft/vulkan/dzn_device.c b/src/microsoft/vulkan/dzn_device.c
+index 21566c080c5..3ed645aed46 100644
+--- a/src/microsoft/vulkan/dzn_device.c
++++ b/src/microsoft/vulkan/dzn_device.c
+@@ -1817,7 +1817,11 @@ dzn_instance_create(const VkInstanceCreateInfo *pCreateInfo,
+    instance->debug_flags =
+       parse_debug_string(os_get_option("DZN_DEBUG"), dzn_debug_options);
+ 
+-#ifdef _WIN32
++#if defined _XBOX_UWP && DEBUGDX
++   instance->debug_flags = DZN_DEBUG_D3D12;
++#endif
++
++#if defined _WIN32 && !defined _XBOX_UWP
+    if (instance->debug_flags & DZN_DEBUG_DEBUGGER) {
+       /* wait for debugger to attach... */
+       while (!IsDebuggerPresent()) {
+diff --git a/src/microsoft/vulkan/meson.build b/src/microsoft/vulkan/meson.build
+index 800fdc28608..0dfab186d07 100644
+--- a/src/microsoft/vulkan/meson.build
++++ b/src/microsoft/vulkan/meson.build
+@@ -56,6 +56,8 @@ dzn_deps = [
+ dzn_flags = [ ]
+ dzn_cpp_flags = [ ]
+ 
++dzn_link_args = []
++
+ if with_platform_windows
+   libdzn_files += files('dzn_dxgi.c')
+ endif
+@@ -81,7 +83,7 @@ libvulkan_dzn = shared_library(
+   c_args : dzn_flags,
+   cpp_args : dzn_cpp_flags,
+   gnu_symbol_visibility : 'hidden',
+-  link_args : [ld_args_bsymbolic, ld_args_gc_sections],
++  link_args : [ld_args_bsymbolic, ld_args_gc_sections, dzn_link_args],
+   name_prefix : host_machine.system() == 'windows' ? '' : [],
+   install : true,
+ )
+diff --git a/src/util/macros.h b/src/util/macros.h
+index 9db4746b7e9..15a964e8e6b 100644
+--- a/src/util/macros.h
++++ b/src/util/macros.h
+@@ -33,7 +33,7 @@
+ #include <stdio.h>
+ #include <string.h>
+ 
+-#ifdef _GAMING_XBOX
++#if defined(_GAMING_XBOX) || defined(_XBOX_UWP)
+ #define strdup _strdup
+ #define stricmp _stricmp
+ #define unlink _unlink
+diff --git a/src/util/memstream.c b/src/util/memstream.c
+index bd909b78ebf..8120b5cd634 100644
+--- a/src/util/memstream.c
++++ b/src/util/memstream.c
+@@ -34,7 +34,7 @@
+ bool
+ u_memstream_open(struct u_memstream *mem, char **bufp, size_t *sizep)
+ {
+-#ifdef _GAMING_XBOX
++#if defined(_GAMING_XBOX) || defined(_XBOX_UWP)
+    int err = tmpfile_s(&mem->f);
+    mem->bufp = bufp;
+    mem->sizep = sizep;
+diff --git a/src/util/meson.build b/src/util/meson.build
+index b11f0c4cc1c..53adc53b33e 100644
+--- a/src/util/meson.build
++++ b/src/util/meson.build
+@@ -445,6 +445,27 @@ idep_parson = declare_dependency(
+   link_with :  _libparson,
+ )
+ 
++if with_uwp
++  files_uwp_util = [
++    'uwp_util.cpp',
++    'uwp_util.h'
++  ]
++
++  _libuwputil = static_library(
++    'uwputil',
++    files_uwp_util,
++    dependencies: idep_mesautil
++  )
++
++  idep_uwputil = declare_dependency(
++    link_whole : _libuwputil,
++    link_with : _libuwputil,
++  )
++
++  install_headers('uwp_util.h')
++
++endif
++
+ if with_tests
+   # DRI_CONF macros use designated initializers (required for union
+   # initializaiton), so we need c++2a since gtest forces us to use c++
+diff --git a/src/util/os_misc.c b/src/util/os_misc.c
+index 16dd51bfb08..96c00094917 100644
+--- a/src/util/os_misc.c
++++ b/src/util/os_misc.c
+@@ -120,7 +120,7 @@ os_log_message(const char *message)
+ 
+ #if DETECT_OS_WINDOWS
+    OutputDebugStringA(message);
+-#if !defined(_GAMING_XBOX)
++#if !defined _GAMING_XBOX && !defined _XBOX_UWP
+    if(GetConsoleWindow() && !IsDebuggerPresent()) {
+       fflush(stdout);
+       fputs(message, fout);
+diff --git a/src/util/pb_slab.c b/src/util/pb_slab.c
+index 24f4d341137..023045d41b9 100644
+--- a/src/util/pb_slab.c
++++ b/src/util/pb_slab.c
+@@ -127,7 +127,7 @@ pb_slab_alloc_reclaimed(struct pb_slabs *slabs, unsigned size, unsigned heap, bo
+    unsigned order = MAX2(slabs->min_order, util_logbase2_ceil(size));
+    unsigned group_index;
+    struct pb_slab_group *group;
+-   struct pb_slab *slab;
++   struct pb_slab *slab = NULL;
+    struct pb_slab_entry *entry;
+    unsigned entry_size = 1 << order;
+    bool three_fourths = false;
+diff --git a/src/util/u_debug.c b/src/util/u_debug.c
+index 96f7ccaaeb0..6efe0fe34e3 100644
+--- a/src/util/u_debug.c
++++ b/src/util/u_debug.c
+@@ -87,7 +87,7 @@ debug_disable_win32_error_dialogs(void)
+     */
+    UINT uMode = SetErrorMode(0);
+    SetErrorMode(uMode);
+-#ifndef _GAMING_XBOX
++#if !defined _GAMING_XBOX && !defined _XBOX_UWP
+    if (uMode & SEM_FAILCRITICALERRORS) {
+       /* Disable assertion failure message box.
+        * http://msdn.microsoft.com/en-us/library/sas1dkb2.aspx
+diff --git a/src/util/u_debug_symbol.c b/src/util/u_debug_symbol.c
+index 5f8da4216b8..1bc684c8c1f 100644
+--- a/src/util/u_debug_symbol.c
++++ b/src/util/u_debug_symbol.c
+@@ -42,7 +42,7 @@
+ #include "util/hash_table.h"
+ 
+ 
+-#if DETECT_OS_WINDOWS
++#if defined DETECT_OS_WINDOWS && !defined _XBOX_UWP
+ 
+ #include <windows.h>
+ #include <stddef.h>
+@@ -133,7 +133,7 @@ DBGHELP_DISPATCH(SymSetOptions,
+                  (DWORD SymOptions),
+                  (SymOptions))
+ 
+-#ifndef _GAMING_XBOX
++#if !defined _GAMING_XBOX && !defined _XBOX_UWP
+ DBGHELP_DISPATCH(SymFromAddr,
+                  BOOL, false,
+                  (HANDLE hProcess, DWORD64 Address, PDWORD64 Displacement, PSYMBOL_INFO Symbol),
+@@ -154,7 +154,7 @@ DBGHELP_DISPATCH(SymCleanup, BOOL, false, (HANDLE hProcess), (hProcess))
+ static inline bool
+ debug_symbol_name_dbghelp(const void *addr, char* buf, unsigned size)
+ {
+-#ifndef _GAMING_XBOX
++#if !defined _GAMING_XBOX && !defined _XBOX_UWP
+    DWORD64 dwAddr = (DWORD64)(uintptr_t)addr;
+    HANDLE hProcess = GetCurrentProcess();
+ 
+@@ -230,7 +230,7 @@ debug_symbol_name_dbghelp(const void *addr, char* buf, unsigned size)
+    return true;
+ #else
+    return false;
+-#endif /* _GAMING_XBOX */
++#endif /* _GAMING_XBOX && !defined _XBOX_UWP*/
+ }
+ 
+ #endif /* DETECT_OS_WINDOWS */
+@@ -238,7 +238,7 @@ debug_symbol_name_dbghelp(const void *addr, char* buf, unsigned size)
+ void
+ debug_symbol_name(const void *addr, char* buf, unsigned size)
+ {
+-#if DETECT_OS_WINDOWS
++#if defined DETECT_OS_WINDOWS && !defined _XBOX_UWP
+    if (debug_symbol_name_dbghelp(addr, buf, size)) {
+       return;
+    }
+diff --git a/src/util/uwp_util.cpp b/src/util/uwp_util.cpp
+new file mode 100644
+index 00000000000..6624c2ceaa0
+--- /dev/null
++++ b/src/util/uwp_util.cpp
+@@ -0,0 +1,166 @@
++#include "uwp_util.h"
++
++#include <atomic>
++#include <unknwn.h>
++
++#include <winrt/Windows.Foundation.h>
++#include <winrt/Windows.ApplicationModel.Core.h>
++#include <winrt/Windows.UI.Core.h>
++#include <winrt/Windows.System.Profile.h>
++#include <winrt/Windows.Graphics.Display.h>
++#include <winrt/Windows.Graphics.Display.Core.h>
++
++using namespace winrt;
++using namespace winrt::Windows::ApplicationModel::Core;
++using namespace winrt::Windows::UI::Core;
++using namespace winrt::Windows::System::Profile;
++using namespace winrt::Windows::Graphics::Display;
++using namespace winrt::Windows::Graphics::Display::Core;
++
++static CoreWindow _uwpCoreWind = nullptr;
++static DisplayInformation _uwpDisplayInfo = nullptr;
++static HdmiDisplayInformation _uwpHdi = nullptr;
++static HdmiDisplayMode _uwpHdm = nullptr;
++
++static CoreWindow uwp_get_corewindow()
++{
++   if (!_uwpCoreWind) {
++      _uwpCoreWind = CoreWindow::GetForCurrentThread();
++   }
++
++   return _uwpCoreWind;
++}
++
++extern "C" void* uwp_get_window_reference(void)
++{
++   CoreWindow window = uwp_get_corewindow();
++   if (!window)
++      return nullptr;
++
++   return winrt::get_abi(window);
++}
++
++static HdmiDisplayInformation uwp_get_hdi()
++{
++   if (!_uwpHdi) {
++      _uwpHdi = HdmiDisplayInformation::GetForCurrentView();
++   }
++
++   return _uwpHdi;
++}
++
++static HdmiDisplayMode uwp_get_hdm()
++{
++   if (!_uwpHdm) {
++      HdmiDisplayInformation hdi = uwp_get_hdi();
++      if (hdi) {
++         _uwpHdm = hdi.GetCurrentDisplayMode();
++      }
++   }
++
++   return _uwpHdm;
++}
++
++static DisplayInformation uwp_get_displayInfo()
++{
++   if (!_uwpDisplayInfo) {
++      _uwpDisplayInfo = DisplayInformation::GetForCurrentView();
++   }
++
++   return _uwpDisplayInfo;
++}
++
++static bool is_running_on_xbox(void)
++{
++   hstring device_family = AnalyticsInfo::VersionInfo().DeviceFamily();
++   return (device_family == L"Windows.Xbox");
++}
++
++static int current_height = -1;
++
++extern "C" int uwp_get_height(void)
++{
++   if (current_height != -1)
++      return current_height;
++
++   /* This function must be performed within UI thread,
++    * otherwise it will cause a crash in specific cases
++    * https://github.com/libretro/RetroArch/issues/13491 */
++   float surface_scale = 0;
++   int ret = -1;
++   std::atomic<bool> finished{false};
++   CoreDispatcher dispatcher =
++         CoreApplication::MainView().CoreWindow().Dispatcher();
++   dispatcher.RunAsync(
++         CoreDispatcherPriority::Normal,
++         DispatchedHandler([&surface_scale, &ret, &finished]()
++            {
++               if (is_running_on_xbox())
++               {
++                  HdmiDisplayMode hdm = uwp_get_hdm();
++                  if (hdm)
++                     ret = static_cast<int>(hdm.ResolutionHeightInRawPixels());
++               }
++
++               if (ret == -1)
++               {
++                  const LONG32 resolution_scale = static_cast<LONG32>(uwp_get_displayInfo().ResolutionScale());
++                  surface_scale                 = static_cast<float>(resolution_scale) / 100.0f;
++                  ret                           = static_cast<LONG32>(
++                        uwp_get_corewindow().Bounds().Height
++                        * surface_scale);
++               }
++               finished.store(true);
++            }));
++   while (!finished.load())
++   {
++      dispatcher.ProcessEvents(CoreProcessEventsOption::ProcessAllIfPresent);
++   }
++   current_height = ret;
++   return ret;
++}
++
++static int current_width = -1;
++
++extern "C" int uwp_get_width(void)
++{
++   if (current_width != -1)
++      return current_width;
++
++   /* This function must be performed within UI thread,
++    * otherwise it will cause a crash in specific cases
++    * https://github.com/libretro/RetroArch/issues/13491 */
++   float surface_scale = 0;
++   int returnValue = -1;
++   std::atomic<bool> finished{false};
++   CoreDispatcher dispatcher =
++         CoreApplication::MainView().CoreWindow().Dispatcher();
++   dispatcher.RunAsync(
++         CoreDispatcherPriority::Normal,
++         DispatchedHandler([&surface_scale, &returnValue, &finished]()
++            {
++               if (is_running_on_xbox())
++               {
++                  HdmiDisplayMode hdm = uwp_get_hdm();
++                  if (hdm)
++                     returnValue = static_cast<int>(hdm.ResolutionWidthInRawPixels());
++               }
++
++               if (returnValue == -1)
++               {
++                  const LONG32 resolution_scale = static_cast<LONG32>(uwp_get_displayInfo().ResolutionScale());
++                  surface_scale = static_cast<float>(resolution_scale) / 100.0f;
++                  returnValue   = static_cast<LONG32>(
++                        uwp_get_corewindow().Bounds().Width
++                        * surface_scale);
++               }
++               finished.store(true);
++            }));
++   while (!finished.load())
++   {
++      dispatcher.ProcessEvents(CoreProcessEventsOption::ProcessAllIfPresent);
++   }
++
++   current_width = returnValue;
++   return returnValue;
++}
+diff --git a/src/util/uwp_util.h b/src/util/uwp_util.h
+new file mode 100644
+index 00000000000..e405a8062e5
+--- /dev/null
++++ b/src/util/uwp_util.h
+@@ -0,0 +1,16 @@
++#ifndef UWP_UTIL_H
++#define UWP_UTIL_H
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++void* uwp_get_window_reference(void);
++int uwp_get_height(void);
++int uwp_get_width(void);
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif
+diff --git a/src/vulkan/meson.build b/src/vulkan/meson.build
+index 614a33a47c6..018f11b8f51 100644
+--- a/src/vulkan/meson.build
++++ b/src/vulkan/meson.build
+@@ -77,6 +77,10 @@ if with_platform_macos
+   )
+ endif
+ 
++if with_uwp
++  vulkan_wsi_deps += idep_uwputil
++endif
++
+ idep_vulkan_wsi_defines = declare_dependency(
+   compile_args : vulkan_wsi_list,
+   dependencies : vulkan_wsi_deps,
+diff --git a/src/vulkan/wsi/wsi_common_win32.cpp b/src/vulkan/wsi/wsi_common_win32.cpp
+index a0ce4efad4c..1d276b591da 100644
+--- a/src/vulkan/wsi/wsi_common_win32.cpp
++++ b/src/vulkan/wsi/wsi_common_win32.cpp
+@@ -29,6 +29,7 @@
+ #include "util/cnd_monotonic.h"
+ #include "util/timespec.h"
+ #include "util/u_thread.h"
++#include "util/uwp_util.h"
+ #include "vk_format.h"
+ #include "vk_instance.h"
+ #include "vk_physical_device.h"
+@@ -58,7 +59,9 @@ struct wsi_win32 {
+    VkPhysicalDevice physical_device;
+    struct {
+       IDXGIFactory4 *factory;
++#if !defined _XBOX_UWP
+       IDCompositionDevice *dcomp;
++#endif
+    } dxgi;
+ };
+ 
+@@ -93,8 +96,10 @@ struct wsi_win32_surface {
+     * window will flash white. When the currently-bound swapchain is destroyed,
+     * the visual's content is unset.
+     */
++#if !defined _XBOX_UWP
+    IDCompositionTarget *target;
+    IDCompositionVisual *visual;
++#endif
+    struct wsi_win32_swapchain *current_swapchain;
+ };
+ 
+@@ -154,11 +159,13 @@ wsi_win32_surface_destroy(VkIcdSurfaceBase *icd_surface, VkInstance _instance,
+                           const VkAllocationCallbacks *pAllocator)
+ {
+    VK_FROM_HANDLE(vk_instance, instance, _instance);
++#if !defined _XBOX_UWP
+    wsi_win32_surface *surface = (wsi_win32_surface *)icd_surface;
+    if (surface->visual)
+       surface->visual->Release();
+    if (surface->target)
+       surface->target->Release();
++#endif
+    vk_free2(&instance->alloc, pAllocator, icd_surface);
+ }
+ 
+@@ -178,11 +185,14 @@ wsi_win32_surface_get_capabilities(VkIcdSurfaceBase *surf,
+                                    struct wsi_device *wsi_device,
+                                    VkSurfaceCapabilities2KHR* caps)
+ {
++#ifndef _XBOX_UWP
+    VkIcdSurfaceWin32 *surface = (VkIcdSurfaceWin32 *)surf;
+-
+-   RECT win_rect;
++#endif
++   RECT win_rect = {0};
++#ifndef _XBOX_UWP
+    if (!GetClientRect(surface->hwnd, &win_rect))
+       return VK_ERROR_SURFACE_LOST_KHR;
++#endif
+ 
+    caps->surfaceCapabilities.minImageCount = 1;
+ 
+@@ -198,10 +208,16 @@ wsi_win32_surface_get_capabilities(VkIcdSurfaceBase *surf,
+       caps->surfaceCapabilities.maxImageCount = 0;
+    }
+ 
++#ifdef _XBOX_UWP
++   caps->surfaceCapabilities.currentExtent = {
++      (uint32_t) uwp_get_width(), (uint32_t) uwp_get_height()
++   };
++#else
+    caps->surfaceCapabilities.currentExtent = {
+       (uint32_t)win_rect.right - (uint32_t)win_rect.left,
+       (uint32_t)win_rect.bottom - (uint32_t)win_rect.top
+    };
++#endif
+    caps->surfaceCapabilities.minImageExtent = { 1u, 1u };
+    caps->surfaceCapabilities.maxImageExtent = {
+       wsi_device->maxImageDimension2D,
+@@ -560,8 +576,10 @@ wsi_win32_image_init(VkDevice device_h,
+    if (chain->dxgi)
+       return VK_SUCCESS;
+ 
++#ifndef _XBOX_UWP
+    chain->chain_dc = GetDC(chain->wnd);
+    image->sw.dc = CreateCompatibleDC(chain->chain_dc);
++#endif
+    HBITMAP bmp = NULL;
+ 
+    BITMAPINFO info = { 0 };
+@@ -571,15 +589,20 @@ wsi_win32_image_init(VkDevice device_h,
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    info.bmiHeader.biCompression = BI_RGB;
+-
++#ifndef _XBOX_UWP
+    bmp = CreateDIBSection(image->sw.dc, &info, DIB_RGB_COLORS, &image->sw.ppvBits, NULL, 0);
++#endif
+    assert(bmp && image->sw.ppvBits);
+ 
++#ifndef _XBOX_UWP
+    SelectObject(image->sw.dc, bmp);
++#endif
+ 
+-   BITMAP header;
++   BITMAP header = {0};
++#ifndef _XBOX_UWP
+    int status = GetObject(bmp, sizeof(BITMAP), &header);
+    (void)status;
++#endif
+    image->sw.bmp_row_pitch = header.bmWidthBytes;
+    image->sw.bmp = bmp;
+ 
+@@ -593,11 +616,12 @@ wsi_win32_image_finish(struct wsi_win32_swapchain *chain,
+ {
+    if (image->dxgi.swapchain_res)
+       image->dxgi.swapchain_res->Release();
+-
++#ifndef _XBOX_UWP
+    if (image->sw.dc)
+       DeleteDC(image->sw.dc);
+    if(image->sw.bmp)
+       DeleteObject(image->sw.bmp);
++#endif
+    wsi_destroy_image(&chain->base, &image->base);
+ }
+ 
+@@ -610,9 +634,9 @@ wsi_win32_swapchain_destroy(struct wsi_swapchain *drv_chain,
+ 
+    for (uint32_t i = 0; i < chain->base.image_count; i++)
+       wsi_win32_image_finish(chain, allocator, &chain->images[i]);
+-
++#ifndef _XBOX_UWP
+    DeleteDC(chain->chain_dc);
+-
++#endif
+    if (chain->surface->current_swapchain == chain)
+       chain->surface->current_swapchain = NULL;
+ 
+@@ -796,8 +820,10 @@ wsi_win32_queue_present_dxgi(struct wsi_win32_swapchain *chain,
+    }
+ 
+    if (chain->surface->current_swapchain != chain) {
++#if !defined _XBOX_UWP
+       chain->surface->visual->SetContent(chain->dxgi);
+       chain->wsi->dxgi.dcomp->Commit();
++#endif
+       chain->surface->current_swapchain = chain;
+    }
+ 
+@@ -829,8 +855,10 @@ wsi_win32_queue_present(struct wsi_swapchain *drv_chain,
+       dptr += image->sw.bmp_row_pitch;
+       ptr += image->base.row_pitches[0];
+    }
++#ifndef _XBOX_UWP
+    if (!StretchBlt(chain->chain_dc, 0, 0, chain->extent.width, chain->extent.height, image->sw.dc, 0, 0, chain->extent.width, chain->extent.height, SRCCOPY))
+       chain->status = VK_ERROR_MEMORY_MAP_FAILED;
++#endif
+ 
+    wsi_win32_set_image_idle(chain, image);
+ 
+@@ -889,12 +917,20 @@ wsi_win32_surface_create_swapchain_dxgi(
+       desc.BufferUsage |= DXGI_USAGE_RENDER_TARGET_OUTPUT;
+ 
+    IDXGISwapChain1 *swapchain1;
++#ifndef _XBOX_UWP
+    if (FAILED(factory->CreateSwapChainForComposition(queue, &desc, NULL, &swapchain1)) ||
+        FAILED(swapchain1->QueryInterface(&chain->dxgi)))
+       return VK_ERROR_INITIALIZATION_FAILED;
++#else
++   if (FAILED(factory->CreateSwapChainForCoreWindow(queue, static_cast<IUnknown*>(uwp_get_window_reference()), &desc, nullptr, &swapchain1)) ||
++       FAILED(swapchain1->QueryInterface(&chain->dxgi)))
++      return VK_ERROR_INITIALIZATION_FAILED;
+ 
+-   swapchain1->Release();
+ 
++#endif
++
++   swapchain1->Release();
++#if !defined _XBOX_UWP
+    if (!surface->target &&
+        FAILED(wsi->dxgi.dcomp->CreateTargetForHwnd(surface->base.hwnd, false, &surface->target)))
+       return VK_ERROR_INITIALIZATION_FAILED;
+@@ -905,9 +941,11 @@ wsi_win32_surface_create_swapchain_dxgi(
+           FAILED(surface->visual->SetContent(chain->dxgi)) ||
+           FAILED(wsi->dxgi.dcomp->Commit()))
+          return VK_ERROR_INITIALIZATION_FAILED;
+-
+       surface->current_swapchain = chain;
+    }
++#else
++   surface->current_swapchain = chain;
++#endif
+    return VK_SUCCESS;
+ }
+ 
+@@ -961,7 +999,9 @@ wsi_win32_surface_create_swapchain(
+    };
+ 
+    bool supports_dxgi = wsi->dxgi.factory &&
++#ifndef _XBOX_UWP
+                         wsi->dxgi.dcomp &&
++#endif
+                         wsi->wsi->win32.get_d3d12_command_queue;
+    struct wsi_base_image_params *image_params = supports_dxgi ?
+       &dxgi_image_params.base : &cpu_image_params.base;
+@@ -1010,11 +1050,14 @@ wsi_win32_surface_create_swapchain(
+    return VK_SUCCESS;
+ 
+ fail:
++
++#ifndef _XBOX_UWP
+    if (surface->visual) {
+       surface->visual->SetContent(NULL);
+       surface->current_swapchain = NULL;
+       wsi->dxgi.dcomp->Commit();
+    }
++#endif
+    wsi_win32_swapchain_destroy(&chain->base, allocator);
+    return result;
+ }
+@@ -1048,6 +1091,7 @@ dxgi_get_factory(bool debug)
+    return factory;
+ }
+ 
++#ifndef _XBOX_UWP
+ static IDCompositionDevice *
+ dcomp_get_device()
+ {
+@@ -1072,6 +1116,7 @@ dcomp_get_device()
+ 
+    return device;
+ }
++#endif
+ 
+ VkResult
+ wsi_win32_init_wsi(struct wsi_device *wsi_device,
+@@ -1099,6 +1144,7 @@ wsi_win32_init_wsi(struct wsi_device *wsi_device,
+          result = VK_ERROR_INITIALIZATION_FAILED;
+          goto fail;
+       }
++#ifndef _XBOX_UWP
+       wsi->dxgi.dcomp = dcomp_get_device();
+       if (!wsi->dxgi.dcomp) {
+          wsi->dxgi.factory->Release();
+@@ -1106,6 +1152,7 @@ wsi_win32_init_wsi(struct wsi_device *wsi_device,
+          result = VK_ERROR_INITIALIZATION_FAILED;
+          goto fail;
+       }
++#endif
+    }
+ 
+    wsi->base.get_support = wsi_win32_surface_get_support;
+@@ -1137,8 +1184,10 @@ wsi_win32_finish_wsi(struct wsi_device *wsi_device,
+ 
+    if (wsi->dxgi.factory)
+       wsi->dxgi.factory->Release();
++#ifndef _XBOX_UWP
+    if (wsi->dxgi.dcomp)
+       wsi->dxgi.dcomp->Release();
++#endif
+ 
+    vk_free(alloc, wsi);
+ }

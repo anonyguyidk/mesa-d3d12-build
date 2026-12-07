@@ -14,7 +14,8 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 120
     env:
-      MESA_VERSION: "26.1.3"
+      MESA_VERSION: "26.2.0"
+      MESA_SHA256: "efd4bb08cdb7c365a812cd4e6c9202ab55b2f22cdcd13c7d6c4f9647b799a4ef"
 
     steps:
     - name: Checkout
@@ -26,8 +27,17 @@ jobs:
         python-version: "3.11"
         architecture: "x64"
 
-    - name: Install Meson and Ninja
-      run: pip install meson ninja mako packaging pyyaml
+    - name: Install Meson (UWP fork) and Ninja
+      shell: pwsh
+      run: |
+        # The SternXD/meson fork adds UWP subsystem support to Meson:
+        #   MachineInfo.is_uwp(), /APPCONTAINER linker args,
+        #   WindowsApp.lib as the default winlibs and automatic
+        #   /DWINAPI_FAMILY=WINAPI_FAMILY_APP injection.
+        pip install ninja mako packaging pyyaml
+        pip install "meson @ git+https://github.com/SternXD/meson.git@uwp-subsystem"
+        meson --version
+        Write-Host "Meson UWP fork installed"
 
     - name: Configure MSVC compiler
       shell: pwsh
@@ -55,159 +65,72 @@ jobs:
     - name: Download Mesa source
       shell: pwsh
       run: |
-        $url = "https://archive.mesa3d.org/mesa-26.1.3.tar.xz"
+        $url = "https://archive.mesa3d.org/mesa-$env:MESA_VERSION.tar.xz"
         $output = "mesa.tar.xz"
         Invoke-WebRequest -Uri $url -OutFile $output
+        $actual = (Get-FileHash -Path $output -Algorithm SHA256).Hash.ToLower()
+        if ($actual -ne $env:MESA_SHA256) {
+          throw "Mesa tarball checksum mismatch: expected $env:MESA_SHA256, got $actual"
+        }
+        Write-Host "Mesa tarball checksum verified"
         tar -xf $output
-        Rename-Item -Path "mesa-26.1.3" -NewName "mesa"
+        Rename-Item -Path "mesa-$env:MESA_VERSION" -NewName "mesa"
         Write-Host "Mesa source downloaded and extracted"
+
+    - name: Install C++/WinRT SDK headers
+      shell: pwsh
+      run: |
+        # The upstream UWP port's src/util/uwp_util.cpp includes
+        # <winrt/Windows.UI.Core.h> and friends. Those C++/WinRT headers are
+        # NOT part of the Windows SDK that ships with the runner; they live in
+        # the Microsoft.Windows.SDK.CPP NuGet package. The
+        # Microsoft.Windows.CppWinRT package only ships the cppwinrt.exe tool
+        # (which generates headers), not the headers themselves, so we take the
+        # headers from Microsoft.Windows.SDK.CPP.
+        $version = "10.0.26100.1742"
+        $pkg = "microsoft.windows.sdk.cpp.$version.nupkg"
+        $url = "https://www.nuget.org/api/v2/package/Microsoft.Windows.SDK.CPP/$version"
+        Invoke-WebRequest -Uri $url -OutFile $pkg
+        New-Item -ItemType Directory -Force -Path winrt-sdk | Out-Null
+        Expand-Archive -Path $pkg -DestinationPath winrt-sdk -Force
+        $headers = Get-ChildItem -Path winrt-sdk -Recurse -Directory -Filter "winrt" |
+          Where-Object { $_.FullName -like "*cppwinrt*" }
+        if (-not $headers) {
+          $headers = Get-ChildItem -Path winrt-sdk -Recurse -Directory -Filter "winrt"
+        }
+        if (-not $headers) { throw "C++/WinRT headers not found in the NuGet package" }
+        $src = $headers[0].FullName
+        Write-Host "C++/WinRT headers at: $src"
+        Get-ChildItem $src -Filter "*.h" | Select-Object -First 5 Name
+        # Make the headers visible to the compiler as <winrt/Windows.Foundation.h>
+        New-Item -ItemType Directory -Force -Path winrt-include | Out-Null
+        Copy-Item -Recurse -Force $src winrt-include/winrt
+        Write-Host "C++/WinRT headers installed"
 
     - name: Copy patch scripts to mesa
       shell: pwsh
       run: |
-        Copy-Item "patch_d3d12_screen.py" "mesa/patch_d3d12_screen.py"
-        Copy-Item "patch_d3d12_cache.py" "mesa/patch_d3d12_cache.py"
-        Copy-Item "patch_d3d12_screen_cache.py" "mesa/patch_d3d12_screen_cache.py"
-        Copy-Item "patch_dxil_validator.py" "mesa/patch_dxil_validator.py"
-        Copy-Item "patch_u_debug_symbol.py" "mesa/patch_u_debug_symbol.py"
-        Copy-Item "patch_gdi_winsys.py" "mesa/patch_gdi_winsys.py"
-        Copy-Item "patch_wgl.py" "mesa/patch_wgl.py"
-        Copy-Item "patch_libgl_gdi.py" "mesa/patch_libgl_gdi.py"
-        Copy-Item "patch_es1api.py" "mesa/patch_es1api.py"
-        Copy-Item "patch_es2api.py" "mesa/patch_es2api.py"
-        Copy-Item "patch_egl.py" "mesa/patch_egl.py"
-        Copy-Item "patch_gallium_wgl.py" "mesa/patch_gallium_wgl.py"
-        Copy-Item "patch_gallium_dll.py" "mesa/patch_gallium_dll.py"
+        Copy-Item "patch_apply_uwp.py" "mesa/patch_apply_uwp.py"
+        Copy-Item "patch_wgl_uwp.py" "mesa/patch_wgl_uwp.py"
+        Copy-Item "patch_dzn_uwp.py" "mesa/patch_dzn_uwp.py"
         Copy-Item "create_native_file.py" "mesa/create_native_file.py"
         Write-Host "Copied patch scripts"
 
-    - name: Patch u_debug_symbol.c for UWP
+    - name: Apply upstream Mesa UWP port
       shell: pwsh
       run: |
+        # This applies veroxsity/mesa-uwp commit b15fd09, which ports Mesa's
+        # own UWP support into the tree. Unlike the previous subtractive
+        # patches it keeps the WGL frontend and the libgallium_wgl /
+        # libopengl32 targets enabled, so the required runtime DLLs are built.
+        Copy-Item -Recurse -Force "uwp_port_files" "mesa/uwp_port_files"
         cd mesa
-        python patch_u_debug_symbol.py
+        python patch_apply_uwp.py
+        python patch_wgl_uwp.py
+        python patch_dzn_uwp.py
+        Write-Host "Upstream UWP port applied"
 
-    - name: Apply d3d12_screen.cpp patch
-      shell: pwsh
-      run: |
-        cd mesa
-        python patch_d3d12_screen.py
-
-    - name: Apply d3d12 cache patches
-      shell: pwsh
-      run: |
-        cd mesa
-        python patch_d3d12_cache.py
-        python patch_d3d12_screen_cache.py
-        python patch_dxil_validator.py
-
-    - name: Patch EGL meson.build for UWP
-      shell: pwsh
-      run: |
-        cd mesa
-        python patch_egl.py
-
-    - name: Patch gallium WGL section for UWP
-      shell: pwsh
-      run: |
-        cd mesa
-        python patch_gallium_wgl.py
-
-    - name: Add d3d12 UWP DLL target
-      shell: pwsh
-      run: |
-        cd mesa
-        python patch_gallium_dll.py
-
-    - name: Patch GDI winsys meson.build for UWP
-      shell: pwsh
-      run: |
-        cd mesa
-        python patch_gdi_winsys.py
-
-    - name: Patch WGL meson.build for UWP
-      shell: pwsh
-      run: |
-        cd mesa
-        python patch_wgl.py
-
-    - name: Patch libgl-gdi meson.build for UWP
-      shell: pwsh
-      run: |
-        cd mesa
-        python patch_libgl_gdi.py
-
-    - name: Patch ES2 API meson.build for UWP
-      shell: pwsh
-      run: |
-        cd mesa
-        python patch_es2api.py
-
-    - name: Patch ES1 API meson.build for UWP
-      shell: pwsh
-      run: |
-        cd mesa
-        python patch_es1api.py
-
-    - name: Patch Vulkan WSI meson.build for UWP
-      shell: python
-      run: |
-        import re
-        file_path = "mesa/src/vulkan/wsi/meson.build"
-        with open(file_path, "r", encoding="utf-8") as f:
-            content = f.read()
-        if 'wsi_win32 = library(' in content and 'WINAPI_FAMILY' not in content:
-            content = re.sub(
-                r'(wsi_win32 = library\()',
-                r'if not meson.get_compiler(\'c\').has_define(\'WINAPI_FAMILY\')\n\1',
-                content,
-                count=1
-            )
-            lines = content.split('\n')
-            for i, line in enumerate(lines):
-                if 'install:' in line and i > 0:
-                    for j in range(i, min(len(lines), i + 20)):
-                        if ')' in lines[j] and lines[j].strip() == ')':
-                            lines.insert(j + 1, 'endif')
-                            break
-                    break
-            content = '\n'.join(lines)
-            with open(file_path, "w", encoding="utf-8") as f:
-                f.write(content)
-            print("Patched Vulkan WSI meson.build for UWP")
-        else:
-            print("Vulkan WSI meson.build already patched or pattern not found")
-
-    - name: Disable microsoft-experimental vulkan driver for UWP
-      shell: python
-      run: |
-        import re
-        file_path = "mesa/src/microsoft/vulkan/meson.build"
-        with open(file_path, "r", encoding="utf-8") as f:
-            content = f.read()
-        if 'microsoft_experimental = library(' in content and 'WINAPI_FAMILY' not in content:
-            content = re.sub(
-                r'(microsoft_experimental = library\()',
-                r'if not meson.get_compiler(\'c\').has_define(\'WINAPI_FAMILY\')\n\1',
-                content,
-                count=1
-            )
-            lines = content.split('\n')
-            for i, line in enumerate(lines):
-                if 'install:' in line and i > 0:
-                    for j in range(i, min(len(lines), i + 20)):
-                        if ')' in lines[j] and lines[j].strip() == ')':
-                            lines.insert(j + 1, 'endif')
-                            break
-                    break
-            content = '\n'.join(lines)
-            with open(file_path, "w", encoding="utf-8") as f:
-                f.write(content)
-            print("Disabled microsoft-experimental vulkan driver for UWP")
-        else:
-            print("microsoft-experimental vulkan driver already disabled or pattern not found")
-
-    - name: Remove /we4189 from meson.build files
+    - name: Remove /we4189 and other /we flags from meson.build files
       shell: python
       run: |
         import os
@@ -246,9 +169,13 @@ jobs:
       shell: pwsh
       run: |
         cd mesa
-        python create_native_file.py
+        # The C++/WinRT headers are needed by the upstream UWP port's
+        # src/util/uwp_util.cpp.
+        $winrtInc = (Resolve-Path "..\winrt-include").Path
+        python create_native_file.py $winrtInc
+        Get-Content native-file.txt
 
-    - name: Configure Mesa build (no LLVM, no werror, disable C4189)
+    - name: Configure Mesa build (UWP subsystem)
       shell: pwsh
       run: |
         $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
@@ -261,24 +188,29 @@ jobs:
         }
         $env:PATH += ";C:\Program Files\winflexbison3"
         cd mesa
-        # Build ONLY d3d12 driver, no llvmpipe, no LLVM, no vulkan
-        # Disable werror to avoid /we4189 being added by meson
-        # Add /wd4189 LAST to override any /we4189 from meson.build
-        # Also add /wd for d3d12 driver specific /we flags
+        # The native file selects the UWP subsystem:
+        #   [host_machine] system = 'windows', subsystem = 'uwp'
+        # which makes the Meson UWP fork link with /APPCONTAINER, use
+        # WindowsApp.lib and inject /DWINAPI_FAMILY=WINAPI_FAMILY_APP.
+        # /D_XBOX_UWP is the marker macro used by the upstream Mesa UWP port.
         meson setup build --native-file native-file.txt `
           -Dplatforms=windows `
           '-Dgallium-drivers=d3d12' `
-          -Dvulkan-drivers= `
+          '-Dvulkan-drivers=microsoft-experimental' `
           -Dllvm=disabled `
           -Dshared-glapi=enabled `
           -Degl=enabled `
           -Dopengl=true `
           -Dgles1=enabled `
           -Dgles2=enabled `
+          -Duwp=true `
+          -Dspirv-to-dxil=true `
           -Dbuildtype=release `
           -Ddefault_library=shared `
           -Dprefix=/usr/local `
-          -Dwerror=false 
+          -Dwerror=false `
+          -Dcpp_std=vc++17 `
+          -Db_pch=false
         Write-Host "Mesa configured successfully"
 
     - name: Build Mesa
@@ -300,34 +232,21 @@ jobs:
     - name: Collect artifacts
       shell: pwsh
       run: |
-        # Real Mesa 26.1.3 target output paths. There is no
-        # src/gallium/targets/d3d12/ directory and zlib is a subproject, so the
-        # old list could never match anything.
-        $artifacts = @(
-          "mesa/build/subprojects/zlib-1.3.1/z-1.dll"
-        )
         New-Item -ItemType Directory -Force -Path artifacts
-        foreach ($a in $artifacts) {
-          if (Test-Path $a) {
-            Copy-Item $a -Destination artifacts/
-            Write-Host "Collected: $a"
-          } else {
-            Write-Host "Not found: $a"
-          }
-        }
         # Copy ALL built DLLs from the build tree
         Write-Host "--- collecting all built DLLs ---"
         Get-ChildItem -Path "mesa/build" -Recurse -Filter "*.dll" -ErrorAction SilentlyContinue |
           ForEach-Object {
             Write-Host "Found: $($_.FullName)"
-            Copy-Item $_.FullName -Destination artifacts/
+            Copy-Item $_.FullName -Destination artifacts/ -Force
           }
         # Also copy all .lib files (import libraries)
         Get-ChildItem -Path "mesa/build" -Recurse -Filter "*.lib" -ErrorAction SilentlyContinue |
           ForEach-Object {
-            Copy-Item $_.FullName -Destination artifacts/ -ErrorAction SilentlyContinue
+            Copy-Item $_.FullName -Destination artifacts/ -Force -ErrorAction SilentlyContinue
           }
-        Get-ChildItem artifacts/
+        Write-Host "--- collected ---"
+        Get-ChildItem artifacts/ | Select-Object Name, Length
 
     - name: Upload artifacts
       uses: actions/upload-artifact@v4
