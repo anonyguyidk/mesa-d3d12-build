@@ -280,6 +280,7 @@ jobs:
     - name: Patch d3d12_screen.cpp for UWP
       shell: python
       run: |
+        import re
         file_path = "mesa/src/gallium/drivers/d3d12/d3d12_screen.cpp"
         with open(file_path, "r", encoding="utf-8") as f:
             content = f.read()
