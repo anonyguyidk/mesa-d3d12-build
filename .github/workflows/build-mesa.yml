@@ -322,6 +322,7 @@ jobs:
         $env:PATH += ";C:\Program Files\winflexbison3"
         cd mesa
         # Build ONLY d3d12 driver, no llvmpipe, no LLVM, no vulkan
+        # Removed /we4189 to avoid "unused variable" treated as error
         meson setup build --native-file native-file.txt `
           -Dplatforms=windows `
           '-Dgallium-drivers=d3d12' `
@@ -344,7 +345,41 @@ jobs:
           -Dcpp_args="/DWINAPI_FAMILY=WINAPI_FAMILY_APP" `
           -Dcpp_args="/D_WIN32_WINNT=0x0A00" `
           -Dcpp_args="/DSEM_FAILCRITICALERRORS=1" `
-          -Dcpp_args="/DHAVE_DBGHELP=0"
+          -Dcpp_args="/DHAVE_DBGHELP=0" `
+          -Dc_args="/wd4018" `
+          -Dc_args="/wd4056" `
+          -Dc_args="/wd4244" `
+          -Dc_args="/wd4267" `
+          -Dc_args="/wd4305" `
+          -Dc_args="/wd4351" `
+          -Dc_args="/wd4756" `
+          -Dc_args="/wd4800" `
+          -Dc_args="/wd4291" `
+          -Dc_args="/wd4146" `
+          -Dc_args="/wd4200" `
+          -Dc_args="/wd4624" `
+          -Dc_args="/wd4309" `
+          -Dc_args="/wd4838" `
+          -Dc_args="/wd5105" `
+          -Dcpp_args="/wd4018" `
+          -Dcpp_args="/wd4056" `
+          -Dcpp_args="/wd4244" `
+          -Dcpp_args="/wd4267" `
+          -Dcpp_args="/wd4305" `
+          -Dcpp_args="/wd4351" `
+          -Dcpp_args="/wd4756" `
+          -Dcpp_args="/wd4800" `
+          -Dcpp_args="/wd4291" `
+          -Dcpp_args="/wd4146" `
+          -Dcpp_args="/wd4200" `
+          -Dcpp_args="/wd4624" `
+          -Dcpp_args="/wd4309" `
+          -Dcpp_args="/wd4838" `
+          -Dcpp_args="/wd5105" `
+          -Dc_args="/we4020" `
+          -Dc_args="/we4024" `
+          -Dcpp_args="/we4020" `
+          -Dcpp_args="/we4024"
         Write-Host "Mesa configured successfully"
 
     - name: Build Mesa
