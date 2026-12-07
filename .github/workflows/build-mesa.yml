@@ -68,6 +68,7 @@ jobs:
         Copy-Item "patch_d3d12_screen.py" "mesa/patch_d3d12_screen.py"
         Copy-Item "patch_d3d12_cache.py" "mesa/patch_d3d12_cache.py"
         Copy-Item "patch_d3d12_screen_cache.py" "mesa/patch_d3d12_screen_cache.py"
+        Copy-Item "patch_dxil_validator.py" "mesa/patch_dxil_validator.py"
         Write-Host "Copied patch scripts"
 
     - name: Patch u_debug_symbol.c for UWP
@@ -136,6 +137,22 @@ jobs:
                 "#define _UWP_NO_DBGHELP 1\n\n" + marker,
                 1,
             )
+            # 4) The debug_symbol_name() call site must be guarded too, otherwise
+            #    it references debug_symbol_name_dbghelp() which is now compiled
+            #    out -> unresolved external symbol at link time.
+            call_site = """#if DETECT_OS_WINDOWS
+   if (debug_symbol_name_dbghelp(addr, buf, size)) {
+      return;
+   }
+#endif"""
+            guarded_call = """#if DETECT_OS_WINDOWS && !defined(_UWP_NO_DBGHELP)
+   if (debug_symbol_name_dbghelp(addr, buf, size)) {
+      return;
+   }
+#endif"""
+            assert call_site in content, "debug_symbol_name call site not found"
+            content = content.replace(call_site, guarded_call, 1)
+
             with open(file_path, "w", encoding="utf-8") as f:
                 f.write(content)
             print("Defined _UWP_NO_DBGHELP in u_debug_symbol.c")
@@ -152,6 +169,7 @@ jobs:
         cd mesa
         python patch_d3d12_cache.py
         python patch_d3d12_screen_cache.py
+        python patch_dxil_validator.py
 
     - name: Patch EGL meson.build for UWP
       shell: python
