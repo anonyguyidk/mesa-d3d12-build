@@ -15,7 +15,6 @@ jobs:
     timeout-minutes: 120
     env:
       MESA_VERSION: "26.1.3"
-      LLVM_VERSION: "14.0.6"
 
     steps:
     - name: Checkout
@@ -52,17 +51,6 @@ jobs:
         choco install winflexbison3 -y
         $env:PATH += ";C:\Program Files\winflexbison3"
         Write-Host "Flex and Bison installed"
-
-    - name: Install and configure LLVM
-      shell: pwsh
-      run: |
-        $llvmUrl = "https://github.com/llvm/llvm-project/releases/download/llvmorg-14.0.6/LLVM-14.0.6-win64.exe"
-        $installer = "$env:TEMP\llvm.exe"
-        Invoke-WebRequest -Uri $llvmUrl -OutFile $installer
-        Start-Process -FilePath $installer -ArgumentList "/S", "/D=C:\LLVM" -Wait
-        $env:PATH += ";C:\LLVM\bin"
-        Write-Host "LLVM installed"
-        Write-Host "CMake config exists: $(Test-Path 'C:\LLVM\lib\cmake\llvm\LLVMConfig.cmake')"
 
     - name: Download Mesa source
       shell: pwsh
@@ -299,7 +287,7 @@ jobs:
         else:
             print("microsoft-experimental vulkan driver already disabled or pattern not found")
 
-    - name: Create native file with LLVM cmake config
+    - name: Create native file
       shell: pwsh
       run: |
         $nativeFile = "mesa/native-file.txt"
@@ -311,9 +299,6 @@ jobs:
         ld = 'link'
         exe_wrapper = ''
 
-        [properties]
-        cmake_prefix_path = ['C:/LLVM/lib/cmake']
-
         [host_machine]
         system = 'windows'
         cpu_family = 'x86_64'
@@ -321,9 +306,9 @@ jobs:
         endian = 'little'
         "@
         Set-Content $nativeFile $content -Encoding utf8
-        Write-Host "Native file with LLVM cmake_prefix_path created"
+        Write-Host "Native file created"
 
-    - name: Configure Mesa build
+    - name: Configure Mesa build (no LLVM)
       shell: pwsh
       run: |
         $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
@@ -334,18 +319,14 @@ jobs:
             [Environment]::SetEnvironmentVariable($matches[1], $matches[2], 'Process')
           }
         }
-        # Set LLVM env vars AFTER vcvars capture, in same process scope
-        $env:PATH += ";C:\LLVM\bin;C:\Program Files\winflexbison3"
-        $env:LLVM_DIR = "C:\LLVM\lib\cmake\llvm"
-        $env:CMAKE_PREFIX_PATH = "C:\LLVM\lib\cmake"
+        $env:PATH += ";C:\Program Files\winflexbison3"
         cd mesa
-        # Use repeated -Dc_args for array values (meson CLI syntax)
-        # Also explicitly pass LLVM cmake path via -Dllvm:cmake_prefix_path
+        # Build ONLY d3d12 driver, no llvmpipe, no LLVM, no vulkan
         meson setup build --native-file native-file.txt `
           -Dplatforms=windows `
-          '-Dgallium-drivers=d3d12,llvmpipe' `
+          '-Dgallium-drivers=d3d12' `
           -Dvulkan-drivers= `
-          -Dllvm=enabled `
+          -Dllvm=disabled `
           -Dshared-glapi=enabled `
           -Degl=enabled `
           -Dopengl=true `
@@ -363,8 +344,7 @@ jobs:
           -Dcpp_args="/DWINAPI_FAMILY=WINAPI_FAMILY_APP" `
           -Dcpp_args="/D_WIN32_WINNT=0x0A00" `
           -Dcpp_args="/DSEM_FAILCRITICALERRORS=1" `
-          -Dcpp_args="/DHAVE_DBGHELP=0" `
-          -Dllvm:cmake_prefix_path="C:/LLVM/lib/cmake"
+          -Dcpp_args="/DHAVE_DBGHELP=0"
         Write-Host "Mesa configured successfully"
 
     - name: Build Mesa
@@ -378,9 +358,7 @@ jobs:
             [Environment]::SetEnvironmentVariable($matches[1], $matches[2], 'Process')
           }
         }
-        $env:PATH += ";C:\LLVM\bin;C:\Program Files\winflexbison3"
-        $env:LLVM_DIR = "C:\LLVM\lib\cmake\llvm"
-        $env:CMAKE_PREFIX_PATH = "C:\LLVM\lib\cmake"
+        $env:PATH += ";C:\Program Files\winflexbison3"
         cd mesa
         meson compile -C build
         Write-Host "Mesa built successfully"
@@ -391,7 +369,6 @@ jobs:
         $artifacts = @(
           "mesa/build/src/gallium/targets/d3d12/libgallium_d3d12.dll",
           "mesa/build/src/gallium/targets/libgl-gdi/opengl32.dll",
-          "mesa/build/src/microsoft/vulkan/vulkan_dzn.dll",
           "mesa/build/src/microsoft/spirv_to_dxil/spirv_to_dxil.dll",
           "mesa/build/src/microsoft/dxil/dxil.dll",
           "mesa/build/src/gallium/drivers/d3d12/z-1.dll"
