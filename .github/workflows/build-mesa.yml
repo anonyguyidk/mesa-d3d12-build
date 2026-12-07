@@ -278,8 +278,7 @@ jobs:
           -Dbuildtype=release `
           -Ddefault_library=shared `
           -Dprefix=/usr/local `
-          -Dwerror=false `
-          -Dglx=dri
+          -Dwerror=false 
         Write-Host "Mesa configured successfully"
 
     - name: Build Mesa
