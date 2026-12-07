@@ -71,6 +71,7 @@ jobs:
         Copy-Item "patch_dxil_validator.py" "mesa/patch_dxil_validator.py"
         Copy-Item "patch_u_debug_symbol.py" "mesa/patch_u_debug_symbol.py"
         Copy-Item "patch_gdi_winsys.py" "mesa/patch_gdi_winsys.py"
+        Copy-Item "patch_wgl.py" "mesa/patch_wgl.py"
         Copy-Item "create_native_file.py" "mesa/create_native_file.py"
         Write-Host "Copied patch scripts"
 
