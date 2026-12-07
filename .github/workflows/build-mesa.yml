@@ -157,6 +157,20 @@ jobs:
         Set-Content $file $content -Encoding utf8
         Write-Host "Patched GDI winsys meson.build for UWP"
 
+    - name: Patch WGL target meson.build for UWP
+      shell: pwsh
+      run: |
+        cd mesa
+        $file = "src\gallium	argets\wgl\meson.build"
+        $content = Get-Content $file -Raw
+        
+        # Wrap entire target in condition to skip for UWP
+        $nl = "`r`n"
+        $content = "if not meson.get_compiler('c').has_define('WINAPI_FAMILY', prefix: '#define WINAPI_FAMILY WINAPI_FAMILY_APP')" + $nl + $content + $nl + "endif"
+        
+        Set-Content $file $content -Encoding utf8
+        Write-Host "Patched WGL target meson.build for UWP"
+
     - name: Create cross-compilation file for UWP
       run: |
         @'
