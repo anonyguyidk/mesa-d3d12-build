@@ -77,6 +77,7 @@ jobs:
         Copy-Item "patch_es2api.py" "mesa/patch_es2api.py"
         Copy-Item "patch_egl.py" "mesa/patch_egl.py"
         Copy-Item "patch_gallium_wgl.py" "mesa/patch_gallium_wgl.py"
+        Copy-Item "patch_gallium_dll.py" "mesa/patch_gallium_dll.py"
         Copy-Item "create_native_file.py" "mesa/create_native_file.py"
         Write-Host "Copied patch scripts"
 
@@ -111,6 +112,12 @@ jobs:
       run: |
         cd mesa
         python patch_gallium_wgl.py
+
+    - name: Add d3d12 UWP DLL target
+      shell: pwsh
+      run: |
+        cd mesa
+        python patch_gallium_dll.py
 
     - name: Patch GDI winsys meson.build for UWP
       shell: pwsh
