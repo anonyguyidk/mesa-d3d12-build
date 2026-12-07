@@ -15,46 +15,43 @@ print(f"Found: {file_path}")
 with open(file_path, "r", encoding="utf-8") as f:
     content = f.read()
 
-# Find the VS_FIXEDFILEINFO block - search entire file content before VS_FIXEDFILEINFO
-if "VS_FIXEDFILEINFO" in content and "WINAPI_FAMILY" not in content:
-    # Find the #if line that precedes VS_FIXEDFILEINFO
-    idx_vs = content.find("VS_FIXEDFILEINFO")
-    # Search backwards from VS_FIXEDFILEINFO for the #if
-    search_text = content[:idx_vs]
-    
-    # Try multiple possible patterns
-    patterns = [
-        ('#if defined(_WIN32) && !defined(_GAMING_XBOX)', 
-         '#if defined(_WIN32) && !defined(_GAMING_XBOX) && (!defined(WINAPI_FAMILY) || WINAPI_FAMILY != WINAPI_FAMILY_APP)'),
-        ('#ifndef _GAMING_XBOX', 
-         '#if !defined(_GAMING_XBOX) && (!defined(WINAPI_FAMILY) || WINAPI_FAMILY != WINAPI_FAMILY_APP)'),
-        ('#if !defined(_GAMING_XBOX)', 
-         '#if !defined(_GAMING_XBOX) && (!defined(WINAPI_FAMILY) || WINAPI_FAMILY != WINAPI_FAMILY_APP)'),
-    ]
-    
-    found = False
-    for pattern, replacement in patterns:
-        idx_if = search_text.rfind(pattern)
-        if idx_if != -1:
-            # Replace that specific occurrence
-            before = content[:idx_if]
-            middle = content[idx_if:idx_if + len(pattern)].replace(pattern, replacement)
-            after = content[idx_if + len(pattern):]
-            content = before + middle + after
-            
-            with open(file_path, "w", encoding="utf-8") as f:
-                f.write(content)
-            print(f"Patched dxil_validator.cpp for UWP (pattern: {pattern})")
-            found = True
-            break
-    
-    if not found:
-        print(f"Could not find any #if pattern before VS_FIXEDFILEINFO")
-        # Debug: show what's around VS_FIXEDFILEINFO
-        start = max(0, idx_vs - 3000)
-        print(f"Context (3000 chars): {repr(content[start:idx_vs+100])}")
-        exit(1)
+# Pattern 1: Guard the get_dll_version function definition
+# Change: #ifndef _GAMING_XBOX -> #if !defined(_GAMING_XBOX) && (!defined(WINAPI_FAMILY) || WINAPI_FAMILY != WINAPI_FAMILY_APP)
+# This occurs before the static uint64_t get_dll_version function
+old_func_guard = "#ifndef _GAMING_XBOX"
+new_func_guard = "#if !defined(_GAMING_XBOX) && (!defined(WINAPI_FAMILY) || WINAPI_FAMILY != WINAPI_FAMILY_APP)"
+
+# Find the occurrence that precedes get_dll_version
+idx_func = content.find("static uint64_t\nget_dll_version")
+if idx_func != -1:
+    # Search backwards for the #ifndef _GAMING_XBOX
+    search_before = content[:idx_func]
+    idx_guard = search_before.rfind(old_func_guard)
+    if idx_guard != -1:
+        content = content[:idx_guard] + content[idx_guard:].replace(old_func_guard, new_func_guard, 1)
+        print("Patched get_dll_version function guard")
+    else:
+        print(f"Could not find function guard before get_dll_version")
 else:
-    print("dxil_validator.cpp already patched or VS_FIXEDFILEINFO not found")
+    print("get_dll_version function not found")
+
+# Pattern 2: Guard the call site in get_filtered_validator_version
+# Change: #ifndef _GAMING_XBOX -> #if !defined(_GAMING_XBOX) && (!defined(WINAPI_FAMILY) || WINAPI_FAMILY != WINAPI_FAMILY_APP)
+# This occurs in the switch case for DXIL_VALIDATOR_1_6
+idx_call = content.find("get_dll_version(mod)")
+if idx_call != -1:
+    # Search backwards for the #ifndef _GAMING_XBOX
+    search_before = content[:idx_call]
+    idx_guard2 = search_before.rfind(old_func_guard)
+    if idx_guard2 != -1:
+        content = content[:idx_guard2] + content[idx_guard2:].replace(old_func_guard, new_func_guard, 1)
+        print("Patched get_dll_version call site guard")
+    else:
+        print(f"Could not find call site guard before get_dll_version call")
+else:
+    print("get_dll_version call not found")
+
+with open(file_path, "w", encoding="utf-8") as f:
+    f.write(content)
 
 print("Done patching dxil_validator.cpp")
