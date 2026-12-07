@@ -282,65 +282,61 @@ jobs:
       run: |
         file_path = "mesa/src/gallium/drivers/d3d12/d3d12_screen.cpp"
         with open(file_path, "r", encoding="utf-8") as f:
-            lines = f.readlines()
+            content = f.read()
         
-        # Strategy: Find lines containing UWP-incompatible APIs and wrap them properly
-        # We'll do a line-by-line approach to avoid breaking the file structure
+        # Patch 1: Wrap the WindowFromDC block (used in d3d12_present)
+        # This block is guarded by: #if defined(_WIN32) && !defined(_GAMING_XBOX) && defined(HAVE_GALLIUM_D3D12_GRAPHICS)
+        # We need to also exclude UWP (WINAPI_FAMILY_APP)
+        pattern1 = r'(#if defined\(_WIN32\) && !defined\(_GAMING_XBOX\) && defined\(HAVE_GALLIUM_D3D12_GRAPHICS\)
+\s*// WindowFromDC is Windows-only, and this method requires an HWND, so only use it on Windows
+\s*ID3D12SharingContract \*sharing_contract;[\s\S]*?sharing_contract->Release\(\);
+\s*})'
         
-        uwp_apis = ['WindowFromDC', 'SHGetKnownFolderPath', 'FOLDERID_ProgramFiles', 'KF_FLAG_DEFAULT']
+        def repl1(match):
+            block = match.group(1)
+            return f"#if defined(_WIN32) && !defined(_GAMING_XBOX) && defined(HAVE_GALLIUM_D3D12_GRAPHICS) && (!defined(WINAPI_FAMILY) || WINAPI_FAMILY != WINAPI_FAMILY_APP)
+{block}
+#endif"
         
-        # Find all lines that contain these APIs (not in comments)
-        api_lines = []
-        for i, line in enumerate(lines):
-            stripped = line.strip()
-            if stripped.startswith('//') or stripped.startswith('/*'):
-                continue
-            for api in uwp_apis:
-                if api in line:
-                    api_lines.append(i)
-                    break
+        content = re.sub(pattern1, repl1, content)
+        print("Patched WindowFromDC block")
         
-        if not api_lines:
-            print("No UWP-incompatible APIs found")
-        else:
-            # Group consecutive lines
-            groups = []
-            current_group = [api_lines[0]]
-            for idx in api_lines[1:]:
-                if idx == current_group[-1] + 1:
-                    current_group.append(idx)
-                else:
-                    groups.append(current_group)
-                    current_group = [idx]
-            groups.append(current_group)
-            
-            # For each group, wrap with #if/#endif
-            # Process from end to start to maintain line numbers
-            for group in reversed(groups):
-                start = group[0]
-                end = group[-1]
-                
-                # Extend to include full statements (find semicolon or closing brace)
-                # Look forward from end
-                for i in range(end, min(len(lines), end + 10)):
-                    if ';' in lines[i] or '}' in lines[i]:
-                        end = i
-                        break
-                
-                # Extend backward to start of statement
-                for i in range(start, max(-1, start - 5), -1):
-                    if lines[i].strip() and not lines[i].strip().startswith('//'):
-                        start = i
-                        break
-                
-                # Insert #endif after end
-                lines.insert(end + 1, "#endif /* UWP_INCOMPATIBLE */\n")
-                # Insert #if before start
-                lines.insert(start, "#if !defined(WINAPI_FAMILY) || WINAPI_FAMILY != WINAPI_FAMILY_APP\n")
-                print(f"Wrapped lines {start}-{end} (group {group})")
+        # Patch 2: Wrap the SHGetKnownFolderPath block in try_create_device_factory
+        # This is in a #ifndef _GAMING_XBOX block
+        pattern2 = r'(#ifndef _GAMING_XBOX
+static ID3D12DeviceFactory \*try_create_device_factory\(util_dl_library \*d3d12_mod\)
+\{[\s\S]*?
+#if defined\(_WIN32\) && defined\(_WIN64\)
+\s+if \(d3d12_debug & D3D12_DEBUG_PIX\) \{
+\s+if \(GetModuleHandleW\(L"WinPixGpuCapturer\.dll"\) == nullptr\) \{
+\s+LPWSTR program_files_path = nullptr;
+\s+SHGetKnownFolderPath\(FOLDERID_ProgramFiles, KF_FLAG_DEFAULT, NULL, &program_files_path\);[\s\S]*?
+\s+\}
+\s+\}
+\s+#endif)'
+        
+        def repl2(match):
+            block = match.group(1)
+            # We need to wrap just the PIX-related part that uses SHGetKnownFolderPath
+            # Find the inner block and wrap it
+            inner_pattern = r'(if \(d3d12_debug & D3D12_DEBUG_PIX\) \{
+\s+if \(GetModuleHandleW\(L"WinPixGpuCapturer\.dll"\) == nullptr\) \{
+\s+LPWSTR program_files_path = nullptr;
+\s+SHGetKnownFolderPath\(FOLDERID_ProgramFiles, KF_FLAG_DEFAULT, NULL, &program_files_path\);[\s\S]*?
+\s+\}
+\s+\})'
+            def inner_repl(m):
+                return f"#if (!defined(WINAPI_FAMILY) || WINAPI_FAMILY != WINAPI_FAMILY_APP)
+{m.group(1)}
+#endif"
+            block = re.sub(inner_pattern, inner_repl, block, flags=re.MULTILINE)
+            return block
+        
+        content = re.sub(pattern2, repl2, content, flags=re.MULTILINE)
+        print("Patched SHGetKnownFolderPath block")
         
         with open(file_path, "w", encoding="utf-8") as f:
-            f.writelines(lines)
+            f.write(content)
         print("Patched d3d12_screen.cpp for UWP")
 
     - name: Patch EGL meson.build for UWP
