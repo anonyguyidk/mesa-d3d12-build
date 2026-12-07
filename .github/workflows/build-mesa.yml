@@ -118,71 +118,65 @@ jobs:
       run: |
         file_path = "mesa/src/util/u_debug_symbol.c"
         with open(file_path, "r", encoding="utf-8") as f:
-            content = f.read()
+            lines = f.readlines()
         
-        # The file structure:
-        # 1. #ifdef HAVE_DBGHELP ... #include <dbghelp.h> ... #endif (around line 20-30)
-        # 2. Multiple #define DBGHELP_DISPATCH(...) macros (around line 35-110)
-        # 3. Function implementations using DbgHelp types (u_debug_get_symbol, u_debug_print_stack)
-        # 4. #undef DBGHELP_DISPATCH (around line 230)
+        # Find the first line with DBGHELP_DISPATCH macro definition
+        start_idx = -1
+        for i, line in enumerate(lines):
+            if 'DBGHELP_DISPATCH(' in line and line.strip().startswith('#define'):
+                start_idx = i
+                break
         
-        # The problem: The DBGHELP_DISPATCH macros and function implementations are OUTSIDE
-        # the initial #ifdef HAVE_DBGHELP guard. We need to wrap ALL of them.
+        if start_idx == -1:
+            raise SystemExit("DBGHELP_DISPATCH macro not found")
         
-        # Strategy: Find the first DBGHELP_DISPATCH macro and wrap everything from there
-        # to the end of the last DbgHelp-using function in #if HAVE_DBGHELP ... #endif
+        # Find the last line of the file that uses DbgHelp (end of u_debug_print_stack function)
+        # We'll find the last closing brace at column 0 after start_idx
+        end_idx = -1
+        brace_count = 0
+        in_function = False
+        for i in range(start_idx, len(lines)):
+            stripped = lines[i].strip()
+            # Track braces to find end of last function
+            for ch in lines[i]:
+                if ch == '{':
+                    brace_count += 1
+                    in_function = True
+                elif ch == '}':
+                    brace_count -= 1
+                    if in_function and brace_count == 0:
+                        end_idx = i
+                        in_function = False
         
-        start_marker = 'DBGHELP_DISPATCH('
-        start = content.find(start_marker)
-        if start == -1:
-            raise SystemExit("DBGHELP_DISPATCH not found")
+        if end_idx == -1:
+            # Fallback: find #undef DBGHELP_DISPATCH
+            for i in range(start_idx, len(lines)):
+                if '#undef DBGHELP_DISPATCH' in lines[i]:
+                    end_idx = i
+                    break
         
-        # Find the #undef DBGHELP_DISPATCH
-        undef_marker = '#undef DBGHELP_DISPATCH'
-        undef_pos = content.find(undef_marker)
-        if undef_pos == -1:
-            raise SystemExit("#undef DBGHELP_DISPATCH not found")
+        if end_idx == -1:
+            end_idx = len(lines) - 1
         
-        # Find end of line after #undef
-        end = content.find('\n', undef_pos)
-        if end == -1:
-            end = len(content)
-        else:
-            end += 1  # Include the newline
+        # Now wrap lines[start_idx:end_idx+1] in #if HAVE_DBGHELP ... #endif
+        # But first, check if there's already a guard
+        has_guard = False
+        for i in range(max(0, start_idx - 5), start_idx):
+            if '#if' in lines[i] and 'HAVE_DBGHELP' in lines[i]:
+                has_guard = True
+                break
         
-        # Now we need to also include the function implementations that use DbgHelp types
-        # These come AFTER the #undef. Find the last function that uses DbgHelp types.
-        # Look for the last occurrence of DbgHelp types in function bodies
-        dbghelp_types = ['PSYMBOL_INFO', 'IMAGEHLP_LINE', 'SymFromAddr', 'SymGetLineFromAddr64', 
-                         'SymInitialize', 'SymCleanup', 'SYMBOL_INFO']
-        last_dbghelp_pos = end
-        for dtype in dbghelp_types:
-            pos = content.rfind(dtype)
-            if pos > last_dbghelp_pos:
-                # Find the end of this function (next '^}' at column 0)
-                brace_pos = content.find('\n}', pos)
-                if brace_pos != -1:
-                    next_newline = content.find('\n', brace_pos)
-                    if next_newline != -1:
-                        last_dbghelp_pos = max(last_dbghelp_pos, next_newline + 1)
-        
-        # Also check for u_debug_print_stack and u_debug_get_symbol function endings
-        for func in ['u_debug_print_stack', 'u_debug_get_symbol']:
-            pos = content.rfind(func)
-            if pos > last_dbghelp_pos:
-                brace_pos = content.find('\n}', pos)
-                if brace_pos != -1:
-                    next_newline = content.find('\n', brace_pos)
-                    if next_newline != -1:
-                        last_dbghelp_pos = max(last_dbghelp_pos, next_newline + 1)
-        
-        # Now wrap from start to last_dbghelp_pos
-        block = content[start:last_dbghelp_pos]
-        wrapped = f"#if HAVE_DBGHELP\n{block}#endif\n"
-        content = content[:start] + wrapped + content[last_dbghelp_pos:]
+        output = []
+        output.extend(lines[:start_idx])
+        if not has_guard:
+            output.append("#if HAVE_DBGHELP\n")
+        output.extend(lines[start_idx:end_idx+1])
+        if not has_guard:
+            output.append("#endif /* HAVE_DBGHELP */\n")
+        output.extend(lines[end_idx+1:])
         
         with open(file_path, "w", encoding="utf-8") as f:
-            f.write(content)
+            f.writelines(output)
         print("Patched u_debug_symbol.c for UWP")
 
     - name: Patch dxil_validator.cpp for UWP
