@@ -299,7 +299,7 @@ jobs:
         else:
             print("microsoft-experimental vulkan driver already disabled or pattern not found")
 
-    - name: Create native file with cmake_prefix_path
+    - name: Create native file with LLVM cmake config
       shell: pwsh
       run: |
         $nativeFile = "mesa/native-file.txt"
@@ -313,9 +313,15 @@ jobs:
 
         [properties]
         cmake_prefix_path = ['C:/LLVM/lib/cmake']
+
+        [host_machine]
+        system = 'windows'
+        cpu_family = 'x86_64'
+        cpu = 'x86_64'
+        endian = 'little'
         "@
         Set-Content $nativeFile $content -Encoding utf8
-        Write-Host "Native file with cmake_prefix_path created"
+        Write-Host "Native file with LLVM cmake_prefix_path created"
 
     - name: Configure Mesa build
       shell: pwsh
