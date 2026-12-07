@@ -347,6 +347,7 @@ jobs:
         [Environment]::SetEnvironmentVariable("LLVM_DIR", "C:\LLVM\lib\cmake\llvm", "Process")
         cd mesa
         meson setup build --cross-file cross-file.txt `
+          --cmake-prefix-path "C:\LLVM\lib\cmake" `
           -Dplatforms=windows `
           '-Dgallium-drivers=d3d12,llvmpipe' `
           -Dvulkan-drivers= `
