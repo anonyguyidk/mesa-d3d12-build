@@ -65,6 +65,7 @@ jobs:
         Write-Host "LLVM installed"
         Write-Host "LLVM_DIR=$env:LLVM_DIR"
         Write-Host "CMake config exists: $(Test-Path 'C:\LLVM\lib\cmake\llvm\LLVMConfig.cmake')"
+        Write-Host "llvm-config exists: $(Test-Path 'C:\LLVM\bin\llvm-config.exe')"
 
     - name: Download Mesa source
       shell: pwsh
@@ -301,7 +302,7 @@ jobs:
         else:
             print("microsoft-experimental vulkan driver already disabled or pattern not found")
 
-    - name: Create minimal native file (compilers only)
+    - name: Create native file with llvm-config
       shell: pwsh
       run: |
         $nativeFile = "mesa/native-file.txt"
@@ -312,9 +313,10 @@ jobs:
         ar = 'lib'
         ld = 'link'
         exe_wrapper = ''
+        llvm-config = 'C:/LLVM/bin/llvm-config.exe'
         "@
         Set-Content $nativeFile $content -Encoding utf8
-        Write-Host "Minimal native file created (compilers only)"
+        Write-Host "Native file with llvm-config created"
 
     - name: Configure Mesa build
       shell: pwsh
