@@ -301,7 +301,7 @@ jobs:
         else:
             print("microsoft-experimental vulkan driver already disabled or pattern not found")
 
-    - name: Create native file with LLVM_DIR
+    - name: Create minimal native file
       shell: pwsh
       run: |
         $nativeFile = "mesa/native-file.txt"
@@ -312,13 +312,9 @@ jobs:
         ar = 'lib'
         ld = 'link'
         exe_wrapper = ''
-
-        [properties]
-        cmake_prefix_path = ['C:/LLVM/lib/cmake']
-        llvm_dir = 'C:/LLVM/lib/cmake/llvm'
         "@
         Set-Content $nativeFile $content -Encoding utf8
-        Write-Host "Native file with LLVM_DIR created"
+        Write-Host "Minimal native file created"
 
     - name: Configure Mesa build
       shell: pwsh
@@ -336,6 +332,7 @@ jobs:
         [Environment]::SetEnvironmentVariable("LLVM_DIR", "C:\LLVM\lib\cmake\llvm", "Process")
         cd mesa
         # Use repeated -Dc_args for array values (meson CLI syntax)
+        # Use -Dllvm:cmake_prefix_path for LLVM dependency
         meson setup build --native-file native-file.txt `
           -Dplatforms=windows `
           '-Dgallium-drivers=d3d12,llvmpipe' `
@@ -349,6 +346,7 @@ jobs:
           -Dbuildtype=release `
           -Ddefault_library=shared `
           -Dprefix=/usr/local `
+          -Dllvm:cmake_prefix_path=C:/LLVM/lib/cmake `
           -Dc_args="/wd4189" `
           -Dc_args="/DWINAPI_FAMILY=WINAPI_FAMILY_APP" `
           -Dc_args="/D_WIN32_WINNT=0x0A00" `
