@@ -277,92 +277,92 @@ jobs:
         Set-Content $file $content -Encoding utf8
         Write-Host "Disabled microsoft-experimental vulkan driver for UWP"
 
-    - name: Patch d3d12_screen.cpp for UWP
-      shell: python
+    - name: Create d3d12_screen.cpp patch script
+      shell: pwsh
       run: |
-        import re
-        file_path = "mesa/src/gallium/drivers/d3d12/d3d12_screen.cpp"
-        with open(file_path, "r", encoding="utf-8") as f:
-            lines = f.readlines()
+        $lines = @(
+        'import re',
+        'file_path = "src/gallium/drivers/d3d12/d3d12_screen.cpp"',
+        'with open(file_path, "r", encoding="utf-8") as f:',
+        '    lines = f.readlines()',
+        '',
+        '# Patch 1: Find and wrap the WindowFromDC block',
+        'for i, line in enumerate(lines):',
+        "    if 'defined(_WIN32) && !defined(_GAMING_XBOX) && defined(HAVE_GALLIUM_D3D12_GRAPHICS)' in line:",
+        '        block_end = -1',
+        '        for j in range(i, min(len(lines), i + 30)):',
+        "            if 'WindowFromDC' in lines[j]:",
+        '                brace_count = 0',
+        '                found_open = False',
+        '                for k in range(j, min(len(lines), j + 20)):',
+        '                    for ch in lines[k]:',
+        '                        if ch == "{":',
+        '                            brace_count += 1',
+        '                            found_open = True',
+        '                        elif ch == "}":',
+        '                            brace_count -= 1',
+        '                            if found_open and brace_count == 0:',
+        '                                block_end = k',
+        '                                break',
+        '                    if block_end != -1:',
+        '                        break',
+        '                if block_end != -1:',
+        '                    lines.insert(block_end + 1, "#endif /* UWP_INCOMPATIBLE */\n")',
+        '                    lines[i] = lines[i].rstrip() + ' && (!defined(WINAPI_FAMILY) || WINAPI_FAMILY != WINAPI_FAMILY_APP)\n'',
+        '                    print(f"Patched WindowFromDC block at line {i+1}-{block_end+1}")',
+        '                break',
+        '',
+        '# Patch 2: Find and wrap SHGetKnownFolderPath usage',
+        'for i, line in enumerate(lines):',
+        "    if 'SHGetKnownFolderPath' in line and not line.strip().startswith('//'):",
+        '        block_start = i',
+        '        for j in range(i, max(-1, i - 10), -1):',
+        "            if 'd3d12_debug & D3D12_DEBUG_PIX' in lines[j]:",
+        '                block_start = j',
+        '                break',
+        '        block_end = -1',
+        '        brace_count = 0',
+        '        found_open = False',
+        '        for j in range(block_start, min(len(lines), block_start + 30)):',
+        '            for ch in lines[j]:',
+        '                if ch == "{":',
+        '                    brace_count += 1',
+        '                    found_open = True',
+        '                elif ch == "}":',
+        '                    brace_count -= 1',
+        '                    if found_open and brace_count == 0:',
+        '                        block_end = j',
+        '                        break',
+        '            if block_end != -1:',
+        '                break',
+        '        if block_end != -1:',
+        '            lines.insert(block_end + 1, "#endif /* UWP_INCOMPATIBLE */\n")',
+        '            lines.insert(block_start, "#if !defined(WINAPI_FAMILY) || WINAPI_FAMILY != WINAPI_FAMILY_APP\n")',
+        '            print(f"Patched SHGetKnownFolderPath block at line {block_start+1}-{block_end+1}")',
+        '        break',
+        '',
+        'with open(file_path, "w", encoding="utf-8") as f:',
+        '    f.writelines(lines)',
+        'print("Patched d3d12_screen.cpp for UWP")'
+        )
+        $content = $lines -join "`n"
+        Set-Content -Path "mesa/patch_d3d12_screen.py" -Value $content -Encoding UTF8
 
-        # Strategy: Find and wrap specific UWP-incompatible code blocks
-        # We'll use line-by-line approach with context matching
+    - name: Apply d3d12_screen.cpp patch
+      shell: pwsh
+      run: |
+        cd mesa
+        python patch_d3d12_screen.py
 
-        # Patch 1: Find and wrap the WindowFromDC block
-        # Look for the pattern: #if defined(_WIN32) && !defined(_GAMING_XBOX) && defined(HAVE_GALLIUM_D3D12_GRAPHICS)
-        # followed by WindowFromDC usage
-        for i, line in enumerate(lines):
-            if 'defined(_WIN32) && !defined(_GAMING_XBOX) && defined(HAVE_GALLIUM_D3D12_GRAPHICS)' in line:
-                # Check if this block contains WindowFromDC
-                block_end = -1
-                for j in range(i, min(len(lines), i + 30)):
-                    if 'WindowFromDC' in lines[j]:
-                        # Find the closing brace of this block
-                        brace_count = 0
-                        found_open = False
-                        for k in range(j, min(len(lines), j + 20)):
-                            for ch in lines[k]:
-                                if ch == '{':
-                                    brace_count += 1
-                                    found_open = True
-                                elif ch == '}':
-                                    brace_count -= 1
-                                    if found_open and brace_count == 0:
-                                        block_end = k
-                                        break
-                            if block_end != -1:
-                                break
-                        if block_end != -1:
-                            # Insert #endif after block_end
-                            lines.insert(block_end + 1, "#endif /* UWP_INCOMPATIBLE */
-")
-                            # Modify the #if line to add UWP check
-                            lines[i] = lines[i].rstrip() + ' && (!defined(WINAPI_FAMILY) || WINAPI_FAMILY != WINAPI_FAMILY_APP)
-'
-                            print(f"Patched WindowFromDC block at line {i+1}-{block_end+1}")
-                        break
+    - name: Patch EGL meson.build for UWP
+    - name: Apply d3d12_screen.cpp patch
+      shell: pwsh
+      run: |
+        cd mesa
+        python patch_d3d12_screen.py
 
-        # Patch 2: Find and wrap SHGetKnownFolderPath usage
-        for i, line in enumerate(lines):
-            if 'SHGetKnownFolderPath' in line and not line.strip().startswith('//'):
-                # Find the start of this if block (look backward for the PIX debug check)
-                block_start = i
-                for j in range(i, max(-1, i - 10), -1):
-                    if 'd3d12_debug & D3D12_DEBUG_PIX' in lines[j]:
-                        block_start = j
-                        break
-                
-                # Find the end of this block (two closing braces)
-                block_end = -1
-                brace_count = 0
-                found_open = False
-                for j in range(block_start, min(len(lines), block_start + 30)):
-                    for ch in lines[j]:
-                        if ch == '{':
-                            brace_count += 1
-                            found_open = True
-                        elif ch == '}':
-                            brace_count -= 1
-                            if found_open and brace_count == 0:
-                                block_end = j
-                                break
-                    if block_end != -1:
-                        break
-                
-                if block_end != -1:
-                    # Insert #endif after block_end
-                    lines.insert(block_end + 1, "#endif /* UWP_INCOMPATIBLE */
-")
-                    # Insert #if before block_start
-                    lines.insert(block_start, "#if !defined(WINAPI_FAMILY) || WINAPI_FAMILY != WINAPI_FAMILY_APP
-")
-                    print(f"Patched SHGetKnownFolderPath block at line {block_start+1}-{block_end+1}")
-                break
-
-        with open(file_path, "w", encoding="utf-8") as f:
-            f.writelines(lines)
-        print("Patched d3d12_screen.cpp for UWP")
-
+    - name: Patch EGL meson.build for UWP
+    - name: Patch EGL meson.build for UWP
     - name: Patch EGL meson.build for UWP
       shell: python
       run: |
