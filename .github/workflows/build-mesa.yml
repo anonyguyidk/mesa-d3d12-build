@@ -69,11 +69,15 @@ jobs:
         Copy-Item "patch_d3d12_cache.py" "mesa/patch_d3d12_cache.py"
         Copy-Item "patch_d3d12_screen_cache.py" "mesa/patch_d3d12_screen_cache.py"
         Copy-Item "patch_dxil_validator.py" "mesa/patch_dxil_validator.py"
+        Copy-Item "patch_u_debug_symbol.py" "mesa/patch_u_debug_symbol.py"
+        Copy-Item "create_native_file.py" "mesa/create_native_file.py"
         Write-Host "Copied patch scripts"
 
     - name: Patch u_debug_symbol.c for UWP
-      shell: python
-      run: python patch_u_debug_symbol.py
+      shell: pwsh
+      run: |
+        cd mesa
+        python patch_u_debug_symbol.py
 
     - name: Apply d3d12_screen.cpp patch
       shell: pwsh
@@ -327,19 +331,11 @@ jobs:
                 f.write(content)
             print(f"Removed /we flags from {file_path}")
 
-    - name: Copy native file creation script
+    - name: Create native file
       shell: pwsh
       run: |
-        Copy-Item "create_native_file.py" "mesa/create_native_file.py"
-        Write-Host "Copied native file script"
-
-    - name: Create native file
-      shell: python
-      run: |
-        import sys
-        sys.path.insert(0, "mesa")
-        import create_native_file
-        print("Native file created")
+        cd mesa
+        python create_native_file.py
 
     - name: Configure Mesa build (no LLVM, no werror, disable C4189)
       shell: pwsh
