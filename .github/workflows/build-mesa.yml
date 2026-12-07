@@ -76,6 +76,7 @@ jobs:
         Copy-Item "patch_es1api.py" "mesa/patch_es1api.py"
         Copy-Item "patch_es2api.py" "mesa/patch_es2api.py"
         Copy-Item "patch_egl.py" "mesa/patch_egl.py"
+        Copy-Item "patch_gallium_wgl.py" "mesa/patch_gallium_wgl.py"
         Copy-Item "create_native_file.py" "mesa/create_native_file.py"
         Write-Host "Copied patch scripts"
 
@@ -104,6 +105,12 @@ jobs:
       run: |
         cd mesa
         python patch_egl.py
+
+    - name: Patch gallium WGL section for UWP
+      shell: pwsh
+      run: |
+        cd mesa
+        python patch_gallium_wgl.py
 
     - name: Patch GDI winsys meson.build for UWP
       shell: pwsh
