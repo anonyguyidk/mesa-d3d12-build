@@ -35,7 +35,12 @@ jobs:
       run: |
         $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
         $vcvars = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -find VC\Auxiliary\Build\vcvarsall.bat
-        & $vcvars x64
+        if (-not $vcvars) { throw "vcvarsall.bat not found" }
+        cmd /c "`"$vcvars`" x64 && set" | ForEach-Object {
+          if ($_ -match '^([^=]+)=(.*)$') {
+            [Environment]::SetEnvironmentVariable($matches[1], $matches[2], 'Process')
+          }
+        }
         $env:CC = "cl"
         $env:CXX = "cl"
         $env:LINK = "link"
@@ -62,7 +67,7 @@ jobs:
     - name: Download Mesa source
       shell: pwsh
       run: |
-        $url = "https://mesa.freedesktop.org/archive/mesa-26.1.3.tar.xz"
+        $url = "https://archive.mesa3d.org/mesa-26.1.3.tar.xz"
         $output = "mesa.tar.xz"
         Invoke-WebRequest -Uri $url -OutFile $output
         tar -xf $output
@@ -330,7 +335,12 @@ jobs:
       run: |
         $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
         $vcvars = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -find VC\Auxiliary\Build\vcvarsall.bat
-        & $vcvars x64
+        if (-not $vcvars) { throw "vcvarsall.bat not found" }
+        cmd /c "`"$vcvars`" x64 && set" | ForEach-Object {
+          if ($_ -match '^([^=]+)=(.*)$') {
+            [Environment]::SetEnvironmentVariable($matches[1], $matches[2], 'Process')
+          }
+        }
         $env:PATH += ";C:\LLVM\bin;C:\Program Files\winflexbison3"
         cd mesa
         meson setup build --cross-file cross-file.txt `
@@ -353,7 +363,12 @@ jobs:
       run: |
         $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
         $vcvars = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -find VC\Auxiliary\Build\vcvarsall.bat
-        & $vcvars x64
+        if (-not $vcvars) { throw "vcvarsall.bat not found" }
+        cmd /c "`"$vcvars`" x64 && set" | ForEach-Object {
+          if ($_ -match '^([^=]+)=(.*)$') {
+            [Environment]::SetEnvironmentVariable($matches[1], $matches[2], 'Process')
+          }
+        }
         $env:PATH += ";C:\LLVM\bin;C:\Program Files\winflexbison3"
         cd mesa
         meson compile -C build
