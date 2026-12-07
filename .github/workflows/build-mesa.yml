@@ -287,6 +287,26 @@ jobs:
         else:
             print("microsoft-experimental vulkan driver already disabled or pattern not found")
 
+    - name: Remove /we4189 from meson.build files
+      shell: python
+      run: |
+        import os
+        import re
+        count = 0
+        for root, dirs, files in os.walk("mesa"):
+            for file in files:
+                if file == "meson.build":
+                    path = os.path.join(root, file)
+                    with open(path, "r", encoding="utf-8") as f:
+                        content = f.read()
+                    if '/we4189' in content:
+                        content = content.replace('/we4189', '')
+                        with open(path, "w", encoding="utf-8") as f:
+                            f.write(content)
+                        print(f"Removed /we4189 from {path}")
+                        count += 1
+        print(f"Total files patched: {count}")
+
     - name: Create native file
       shell: pwsh
       run: |
@@ -308,7 +328,7 @@ jobs:
         Set-Content $nativeFile $content -Encoding utf8
         Write-Host "Native file created"
 
-    - name: Configure Mesa build (no LLVM, no werror)
+    - name: Configure Mesa build (no LLVM, no werror, disable C4189)
       shell: pwsh
       run: |
         $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
@@ -323,6 +343,7 @@ jobs:
         cd mesa
         # Build ONLY d3d12 driver, no llvmpipe, no LLVM, no vulkan
         # Disable werror to avoid /we4189 being added by meson
+        # Add /wd4189 LAST to override any /we4189 from meson.build
         meson setup build --native-file native-file.txt `
           -Dplatforms=windows `
           '-Dgallium-drivers=d3d12' `
@@ -337,16 +358,16 @@ jobs:
           -Ddefault_library=shared `
           -Dprefix=/usr/local `
           -Dwerror=false `
-          -Dc_args="/wd4189" `
           -Dc_args="/DWINAPI_FAMILY=WINAPI_FAMILY_APP" `
           -Dc_args="/D_WIN32_WINNT=0x0A00" `
           -Dc_args="/DSEM_FAILCRITICALERRORS=1" `
           -Dc_args="/DHAVE_DBGHELP=0" `
-          -Dcpp_args="/wd4189" `
+          -Dc_args="/wd4189" `
           -Dcpp_args="/DWINAPI_FAMILY=WINAPI_FAMILY_APP" `
           -Dcpp_args="/D_WIN32_WINNT=0x0A00" `
           -Dcpp_args="/DSEM_FAILCRITICALERRORS=1" `
-          -Dcpp_args="/DHAVE_DBGHELP=0"
+          -Dcpp_args="/DHAVE_DBGHELP=0" `
+          -Dcpp_args="/wd4189"
         Write-Host "Mesa configured successfully"
 
     - name: Build Mesa
