@@ -277,6 +277,41 @@ jobs:
         Set-Content $file $content -Encoding utf8
         Write-Host "Disabled microsoft-experimental vulkan driver for UWP"
 
+    - name: Patch d3d12_screen.cpp for UWP
+      shell: python
+      run: |
+        file_path = "mesa/src/gallium/drivers/d3d12/d3d12_screen.cpp"
+        with open(file_path, "r", encoding="utf-8") as f:
+            content = f.read()
+        
+        # Patch 1: WindowFromDC - not available in UWP
+        # Find and wrap the usage
+        if 'WindowFromDC' in content:
+            content = content.replace(
+                'WindowFromDC(',
+                '#if !defined(WINAPI_FAMILY) || WINAPI_FAMILY != WINAPI_FAMILY_APP\n    WindowFromDC('
+            )
+            # Need to add #endif after the call - find the semicolon
+            # This is a simple approach, may need refinement
+            import re
+            content = re.sub(r'(#if !defined\(WINAPI_FAMILY\) \|\| WINAPI_FAMILY != WINAPI_FAMILY_APP\n\s+WindowFromDC\([^;]+;)', r'\1\n#endif', content)
+            print("Patched WindowFromDC")
+        
+        # Patch 2: SHGetKnownFolderPath, FOLDERID_ProgramFiles, KF_FLAG_DEFAULT
+        # These are used for finding the program files folder
+        if 'SHGetKnownFolderPath' in content:
+            # Wrap the entire block that uses these
+            content = content.replace(
+                'SHGetKnownFolderPath(',
+                '#if !defined(WINAPI_FAMILY) || WINAPI_FAMILY != WINAPI_FAMILY_APP\n    SHGetKnownFolderPath('
+            )
+            content = re.sub(r'(#if !defined\(WINAPI_FAMILY\) \|\| WINAPI_FAMILY != WINAPI_FAMILY_APP\n\s+SHGetKnownFolderPath\([^}]+\})', r'\1\n#endif', content, flags=re.DOTALL)
+            print("Patched SHGetKnownFolderPath block")
+        
+        with open(file_path, "w", encoding="utf-8") as f:
+            f.write(content)
+        print("Patched d3d12_screen.cpp for UWP")
+
     - name: Patch EGL meson.build for UWP
       shell: python
       run: |
