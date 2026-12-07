@@ -207,7 +207,8 @@ endif"
           -Dzlib=enabled `
           -Dzstd=disabled `
           -Dglx=disabled `
-          -Dglvnd=disabled
+          -Dglvnd=disabled `
+          -Dgallium-winsys-sw-gdi=disabled
 
     - name: Build Mesa
       run: |
