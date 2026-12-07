@@ -283,58 +283,36 @@ jobs:
         file_path = "mesa/src/gallium/drivers/d3d12/d3d12_screen.cpp"
         with open(file_path, "r", encoding="utf-8") as f:
             content = f.read()
-        
+
         # Patch 1: Wrap the WindowFromDC block (used in d3d12_present)
         # This block is guarded by: #if defined(_WIN32) && !defined(_GAMING_XBOX) && defined(HAVE_GALLIUM_D3D12_GRAPHICS)
         # We need to also exclude UWP (WINAPI_FAMILY_APP)
-        pattern1 = r'(#if defined\(_WIN32\) && !defined\(_GAMING_XBOX\) && defined\(HAVE_GALLIUM_D3D12_GRAPHICS\)
-\s*// WindowFromDC is Windows-only, and this method requires an HWND, so only use it on Windows
-\s*ID3D12SharingContract \*sharing_contract;[\s\S]*?sharing_contract->Release\(\);
-\s*})'
-        
+        pattern1 = r'(#if defined\(_WIN32\) && !defined\(_GAMING_XBOX\) && defined\(HAVE_GALLIUM_D3D12_GRAPHICS\)\n\s*// WindowFromDC is Windows-only, and this method requires an HWND, so only use it on Windows\n\s*ID3D12SharingContract \*sharing_contract;[\s\S]*?sharing_contract->Release\(\);\n\s*})'
+
         def repl1(match):
             block = match.group(1)
-            return f"#if defined(_WIN32) && !defined(_GAMING_XBOX) && defined(HAVE_GALLIUM_D3D12_GRAPHICS) && (!defined(WINAPI_FAMILY) || WINAPI_FAMILY != WINAPI_FAMILY_APP)
-{block}
-#endif"
-        
+            return f"#if defined(_WIN32) && !defined(_GAMING_XBOX) && defined(HAVE_GALLIUM_D3D12_GRAPHICS) && (!defined(WINAPI_FAMILY) || WINAPI_FAMILY != WINAPI_FAMILY_APP)\n{block}\n#endif"
+
         content = re.sub(pattern1, repl1, content)
         print("Patched WindowFromDC block")
-        
+
         # Patch 2: Wrap the SHGetKnownFolderPath block in try_create_device_factory
         # This is in a #ifndef _GAMING_XBOX block
-        pattern2 = r'(#ifndef _GAMING_XBOX
-static ID3D12DeviceFactory \*try_create_device_factory\(util_dl_library \*d3d12_mod\)
-\{[\s\S]*?
-#if defined\(_WIN32\) && defined\(_WIN64\)
-\s+if \(d3d12_debug & D3D12_DEBUG_PIX\) \{
-\s+if \(GetModuleHandleW\(L"WinPixGpuCapturer\.dll"\) == nullptr\) \{
-\s+LPWSTR program_files_path = nullptr;
-\s+SHGetKnownFolderPath\(FOLDERID_ProgramFiles, KF_FLAG_DEFAULT, NULL, &program_files_path\);[\s\S]*?
-\s+\}
-\s+\}
-\s+#endif)'
-        
+        pattern2 = r'(#ifndef _GAMING_XBOX\nstatic ID3D12DeviceFactory \*try_create_device_factory\(util_dl_library \*d3d12_mod\)\n\{[\s\S]*?\n#if defined\(_WIN32\) && defined\(_WIN64\)\n\s+if \(d3d12_debug & D3D12_DEBUG_PIX\) \{\n\s+if \(GetModuleHandleW\(L"WinPixGpuCapturer\.dll"\) == nullptr\) \{\n\s+LPWSTR program_files_path = nullptr;\n\s+SHGetKnownFolderPath\(FOLDERID_ProgramFiles, KF_FLAG_DEFAULT, NULL, &program_files_path\);[\s\S]*?\n\s+\}\n\s+\}\n\s+#endif)'
+
         def repl2(match):
             block = match.group(1)
             # We need to wrap just the PIX-related part that uses SHGetKnownFolderPath
             # Find the inner block and wrap it
-            inner_pattern = r'(if \(d3d12_debug & D3D12_DEBUG_PIX\) \{
-\s+if \(GetModuleHandleW\(L"WinPixGpuCapturer\.dll"\) == nullptr\) \{
-\s+LPWSTR program_files_path = nullptr;
-\s+SHGetKnownFolderPath\(FOLDERID_ProgramFiles, KF_FLAG_DEFAULT, NULL, &program_files_path\);[\s\S]*?
-\s+\}
-\s+\})'
+            inner_pattern = r'(if \(d3d12_debug & D3D12_DEBUG_PIX\) \{\n\s+if \(GetModuleHandleW\(L"WinPixGpuCapturer\.dll"\) == nullptr\) \{\n\s+LPWSTR program_files_path = nullptr;\n\s+SHGetKnownFolderPath\(FOLDERID_ProgramFiles, KF_FLAG_DEFAULT, NULL, &program_files_path\);[\s\S]*?\n\s+\}\n\s+\})'
             def inner_repl(m):
-                return f"#if (!defined(WINAPI_FAMILY) || WINAPI_FAMILY != WINAPI_FAMILY_APP)
-{m.group(1)}
-#endif"
+                return f"#if (!defined(WINAPI_FAMILY) || WINAPI_FAMILY != WINAPI_FAMILY_APP)\n{m.group(1)}\n#endif"
             block = re.sub(inner_pattern, inner_repl, block, flags=re.MULTILINE)
             return block
-        
+
         content = re.sub(pattern2, repl2, content, flags=re.MULTILINE)
         print("Patched SHGetKnownFolderPath block")
-        
+
         with open(file_path, "w", encoding="utf-8") as f:
             f.write(content)
         print("Patched d3d12_screen.cpp for UWP")
