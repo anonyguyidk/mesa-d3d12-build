@@ -19,7 +19,23 @@ import os
 import re
 import sys
 
-MESON = "src/microsoft/vulkan/meson.build"
+
+def mesa_root():
+    """Locate the Mesa source tree.
+
+    The script may be run from the repository root (Mesa tree in ./mesa) or
+    from inside the Mesa tree itself (the CI layout).
+    """
+    here = os.path.abspath(os.getcwd())
+    for cand in (os.path.join(here, "mesa"), here,
+                 os.path.join(os.path.dirname(here), "mesa")):
+        if os.path.isfile(os.path.join(cand, "meson.build")) and \
+           os.path.isdir(os.path.join(cand, "src")):
+            return cand
+    fail("could not locate the Mesa source tree "
+         "(expected ./mesa/meson.build or ./meson.build next to src/)")
+
+MESON = os.path.join(mesa_root(), "src/microsoft/vulkan/meson.build")
 
 
 def fail(msg):

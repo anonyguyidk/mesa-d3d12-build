@@ -10,7 +10,23 @@ list is missing entries, add them.
 import os
 import sys
 
-DEF_FILE = "src/gallium/targets/wgl/gallium_wgl.def.in"
+
+def mesa_root():
+    """Locate the Mesa source tree.
+
+    The script may be run from the repository root (Mesa tree in ./mesa) or
+    from inside the Mesa tree itself (the CI layout).
+    """
+    here = os.path.abspath(os.getcwd())
+    for cand in (os.path.join(here, "mesa"), here,
+                 os.path.join(os.path.dirname(here), "mesa")):
+        if os.path.isfile(os.path.join(cand, "meson.build")) and \
+           os.path.isdir(os.path.join(cand, "src")):
+            return cand
+    fail("could not locate the Mesa source tree "
+         "(expected ./mesa/meson.build or ./meson.build next to src/)")
+
+DEF_FILE = os.path.join(mesa_root(), "src/gallium/targets/wgl/gallium_wgl.def.in")
 
 UWP_EXPORTS = [
     "GetDC",

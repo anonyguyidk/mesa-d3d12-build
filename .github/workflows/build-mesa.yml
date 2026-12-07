@@ -125,9 +125,16 @@ jobs:
         # libopengl32 targets enabled, so the required runtime DLLs are built.
         Copy-Item -Recurse -Force "uwp_port_files" "mesa/uwp_port_files"
         cd mesa
+        # NOTE: PowerShell does not stop on a non-zero exit code from a native
+        # command by default, so each script is checked explicitly. Otherwise a
+        # failed patch silently leaves the tree unpatched and the build fails
+        # much later with a confusing error.
         python patch_apply_uwp.py
+        if ($LASTEXITCODE -ne 0) { throw "patch_apply_uwp.py failed with exit code $LASTEXITCODE" }
         python patch_wgl_uwp.py
+        if ($LASTEXITCODE -ne 0) { throw "patch_wgl_uwp.py failed with exit code $LASTEXITCODE" }
         python patch_dzn_uwp.py
+        if ($LASTEXITCODE -ne 0) { throw "patch_dzn_uwp.py failed with exit code $LASTEXITCODE" }
         Write-Host "Upstream UWP port applied"
 
     - name: Remove /we4189 and other /we flags from meson.build files
@@ -211,6 +218,7 @@ jobs:
           -Dwerror=false `
           -Dcpp_std=vc++17 `
           -Db_pch=false
+        if ($LASTEXITCODE -ne 0) { throw "meson setup failed with exit code $LASTEXITCODE" }
         Write-Host "Mesa configured successfully"
 
     - name: Build Mesa
@@ -227,6 +235,7 @@ jobs:
         $env:PATH += ";C:\Program Files\winflexbison3"
         cd mesa
         meson compile -C build
+        if ($LASTEXITCODE -ne 0) { throw "meson compile failed with exit code $LASTEXITCODE" }
         Write-Host "Mesa built successfully"
 
     - name: Collect artifacts

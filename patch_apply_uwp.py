@@ -1,5 +1,5 @@
 """
-Apply the upstream Mesa UWP port to the downloaded Mesa source tree.
+Apply the upstream Mesa UWP port to the Mesa source tree.
 
 This wraps the upstream patch (veroxsity/mesa-uwp, commit
 b15fd09 "UWP: Add support for UWP and Xbox compatibility") which was generated
@@ -11,16 +11,19 @@ sw/gdi winsys, util, EGL, dzn vulkan driver, ...). It also carries the
 uwp_util WinRT helper and the UWP GDI shim.
 
 It is applied with `git apply` because the patch was produced with git and
-contains binary-safe context; a plain unified-diff parser is not used.
+carries full context; a plain unified-diff parser is not used. `git apply`
+works fine outside a git repository, so the Mesa tarball does not need to be
+turned into a checkout first.
+
+The script can be run either from the repository root (where the Mesa tree
+is in ./mesa) or from inside the Mesa tree itself.
 """
 
 import os
-import shutil
 import subprocess
 import sys
 
-PATCH = os.path.join("uwp_port_files", "upstream-uwp-port.patch")
-MESA_DIR = "mesa"
+PATCH_NAME = "upstream-uwp-port.patch"
 
 
 def fail(msg):
@@ -28,52 +31,73 @@ def fail(msg):
     sys.exit(1)
 
 
-if not os.path.exists(PATCH):
-    fail(f"{PATCH} not found")
+def find_paths():
+    """Return (mesa_root, patch_path) for the current layout."""
+    here = os.path.abspath(os.getcwd())
+    script_dir = os.path.dirname(os.path.abspath(__file__))
 
-if not os.path.isdir(MESA_DIR):
-    fail(f"{MESA_DIR} directory not found - run from the repository root")
+    mesa_candidates = [
+        os.path.join(here, "mesa"),
+        here,
+        os.path.join(os.path.dirname(here), "mesa"),
+    ]
+    mesa_root = None
+    for cand in mesa_candidates:
+        if os.path.isfile(os.path.join(cand, "meson.build")) and \
+           os.path.isdir(os.path.join(cand, "src")):
+            mesa_root = cand
+            break
+    if mesa_root is None:
+        fail("could not locate the Mesa source tree "
+             "(expected ./mesa/meson.build or ./meson.build next to src/)")
 
-print(f"Applying upstream UWP port from {PATCH}")
+    patch_candidates = [
+        os.path.join(here, "uwp_port_files", PATCH_NAME),
+        os.path.join(here, PATCH_NAME),
+        os.path.join(os.path.dirname(mesa_root), "uwp_port_files", PATCH_NAME),
+        os.path.join(script_dir, "uwp_port_files", PATCH_NAME),
+        os.path.join(script_dir, PATCH_NAME),
+    ]
+    patch_path = None
+    for cand in patch_candidates:
+        if os.path.isfile(cand):
+            patch_path = cand
+            break
+    if patch_path is None:
+        fail(f"could not locate {PATCH_NAME}")
 
-# `git apply` needs a git repository (or --unsafe-paths outside one). The Mesa
-# tarball is not a git checkout, so initialise a throwaway one purely so that
-# git apply can validate and apply the patch.
-if not os.path.isdir(os.path.join(MESA_DIR, ".git")):
-    subprocess.run(["git", "init", "-q", MESA_DIR], check=True)
-    # Make git apply work on a tree with no commits/index.
-    subprocess.run(["git", "-C", MESA_DIR, "add", "-A", "-f"], check=True)
-    subprocess.run(
-        ["git", "-C", MESA_DIR, "-c", "user.email=build@local",
-         "-c", "user.name=build", "commit", "-qm", "stock mesa"],
-        check=True,
-    )
+    return mesa_root, patch_path
+
+
+mesa_root, patch_path = find_paths()
+print(f"Mesa tree: {mesa_root}")
+print(f"Upstream patch: {patch_path}")
 
 # Try a plain apply first; if it fails because parts are already applied,
 # fall back to a 3-way merge.
-result = subprocess.run(
-    ["git", "-C", MESA_DIR, "apply", "--check", os.path.abspath(PATCH)],
-    capture_output=True, text=True,
+check = subprocess.run(
+    ["git", "apply", "--check", os.path.abspath(patch_path)],
+    cwd=mesa_root, capture_output=True, text=True,
 )
-if result.returncode == 0:
+if check.returncode == 0:
     subprocess.run(
-        ["git", "-C", MESA_DIR, "apply", os.path.abspath(PATCH)],
-        check=True,
+        ["git", "apply", os.path.abspath(patch_path)],
+        cwd=mesa_root, check=True,
     )
     print("Upstream UWP port applied cleanly (git apply)")
 else:
     print("git apply --check failed, trying 3-way merge:")
-    print(result.stderr.strip()[:2000])
+    print(check.stderr.strip()[:2000])
     subprocess.run(
-        ["git", "-C", MESA_DIR, "apply", "--3way", os.path.abspath(PATCH)],
-        check=True,
+        ["git", "apply", "--3way", os.path.abspath(patch_path)],
+        cwd=mesa_root, check=True,
     )
     print("Upstream UWP port applied (git apply --3way)")
 
 # The upstream patch only adds the `uwp` project option usage
 # (with_uwp = get_option('uwp')); the option itself has to exist in
-# meson.options, otherwise meson fails with "Unknown options: uwp".
-meson_options = os.path.join(MESA_DIR, "meson.options")
+# meson.options, otherwise meson fails with "Unknown option: uwp".
+meson_options = os.path.join(mesa_root, "meson.options")
 with open(meson_options, "r", encoding="utf-8") as f:
     content = f.read()
 
@@ -96,5 +120,22 @@ if "'uwp'" not in content:
     print("Added the 'uwp' project option to meson.options")
 else:
     print("The 'uwp' project option is already present in meson.options")
+
+# Sanity check: the ported tree must have the UWP GDI shim and the
+# _XBOX_UWP guards, otherwise the build would silently fall back to the
+# desktop code paths.
+checks = [
+    (os.path.join(mesa_root, "src/gallium/winsys/uwp/gdi_uwp.cpp"), "UWP GDI shim"),
+    (os.path.join(mesa_root, "src/util/uwp_util.cpp"), "WinRT helper"),
+    (os.path.join(mesa_root, "src/gallium/drivers/d3d12/d3d12_screen.cpp"), "d3d12_screen.cpp"),
+]
+for path, label in checks:
+    if not os.path.isfile(path):
+        fail(f"verification failed: {label} is missing ({path})")
+
+with open(os.path.join(mesa_root, "src/gallium/drivers/d3d12/d3d12_screen.cpp"),
+          "r", encoding="utf-8") as f:
+    if "_XBOX_UWP" not in f.read():
+        fail("verification failed: the _XBOX_UWP guards are missing from d3d12_screen.cpp")
 
 print("Upstream UWP port applied successfully")
