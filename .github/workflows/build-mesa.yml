@@ -340,6 +340,7 @@ jobs:
         $env:CMAKE_PREFIX_PATH = "C:\LLVM\lib\cmake"
         cd mesa
         # Use repeated -Dc_args for array values (meson CLI syntax)
+        # Also explicitly pass LLVM cmake path via -Dllvm:cmake_prefix_path
         meson setup build --native-file native-file.txt `
           -Dplatforms=windows `
           '-Dgallium-drivers=d3d12,llvmpipe' `
@@ -362,7 +363,8 @@ jobs:
           -Dcpp_args="/DWINAPI_FAMILY=WINAPI_FAMILY_APP" `
           -Dcpp_args="/D_WIN32_WINNT=0x0A00" `
           -Dcpp_args="/DSEM_FAILCRITICALERRORS=1" `
-          -Dcpp_args="/DHAVE_DBGHELP=0"
+          -Dcpp_args="/DHAVE_DBGHELP=0" `
+          -Dllvm:cmake_prefix_path="C:/LLVM/lib/cmake"
         Write-Host "Mesa configured successfully"
 
     - name: Build Mesa
