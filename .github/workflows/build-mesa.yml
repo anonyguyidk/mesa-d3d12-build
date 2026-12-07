@@ -199,6 +199,19 @@ jobs:
         Set-Content $file $content -Encoding utf8
         Write-Host "Patched ES2 API meson.build for UWP"
 
+    - name: Patch EGL meson.build for UWP
+      shell: pwsh
+      run: |
+        cd mesa
+        $file = "src/egl/meson.build"
+        $content = Get-Content $file -Raw
+        
+        # Wrap platform windows specific linking in condition to skip for UWP
+        $content = $content.Replace("if with_platform_windows\n  link_for_egl += libgallium_wgl\nendif", "if with_platform_windows and not meson.get_compiler('c').has_define('WINAPI_FAMILY', prefix: '#define WINAPI_FAMILY WINAPI_FAMILY_APP')\n  link_for_egl += libgallium_wgl\nendif")
+        
+        Set-Content $file $content -Encoding utf8
+        Write-Host "Patched EGL meson.build for UWP"
+
     - name: Create cross-compilation file for UWP
       run: |
         @'
