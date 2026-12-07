@@ -20,6 +20,6 @@ endian = 'little'
 c_args = ['/DWINAPI_FAMILY=WINAPI_FAMILY_APP', '/D_WIN32_WINNT=0x0A00', '/DSEM_FAILCRITICALERRORS=1', '/DHAVE_DBGHELP=0', '/wd4189', '/wd4267', '/wd4996', '/wd4146', '/wd4244', '/wd4389', '/wd4838', '/wd4302', '/wd4018', '/wd4056', '/wd4305', '/wd4351', '/wd4756', '/wd4800', '/wd4291', '/wd4624', '/wd4309', '/wd5105']
 cpp_args = ['/DWINAPI_FAMILY=WINAPI_FAMILY_APP', '/D_WIN32_WINNT=0x0A00', '/DSEM_FAILCRITICALERRORS=1', '/DHAVE_DBGHELP=0', '/wd4189', '/wd4267', '/wd4996', '/wd4146', '/wd4244', '/wd4389', '/wd4838', '/wd4302', '/wd4018', '/wd4056', '/wd4305', '/wd4351', '/wd4756', '/wd4800', '/wd4291', '/wd4624', '/wd4309', '/wd5105']
 """
-with open("mesa/native-file.txt", "w", encoding="utf-8") as f:
+with open("native-file.txt", "w", encoding="utf-8") as f:
     f.write(native_file_content)
 print("Native file created")
