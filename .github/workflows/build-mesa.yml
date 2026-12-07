@@ -299,29 +299,29 @@ jobs:
       run: |
         $crossFile = "mesa/cross-file.txt"
         $content = @"
-[binaries]
-c = 'cl'
-cpp = 'cl'
-ar = 'lib'
-ld = 'link'
-exe_wrapper = ''
+        [binaries]
+        c = 'cl'
+        cpp = 'cl'
+        ar = 'lib'
+        ld = 'link'
+        exe_wrapper = ''
 
-[host_machine]
-system = 'windows'
-cpu_family = 'x86_64'
-cpu = 'x86_64'
-endian = 'little'
+        [host_machine]
+        system = 'windows'
+        cpu_family = 'x86_64'
+        cpu = 'x86_64'
+        endian = 'little'
 
-[properties]
-WINAPI_FAMILY = 'WINAPI_FAMILY_APP'
-_WIN32_WINNT = '0x0A00'
-SEM_FAILCRITICALERRORS = '1'
-HAVE_DBGHELP = '0'
+        [properties]
+        WINAPI_FAMILY = 'WINAPI_FAMILY_APP'
+        _WIN32_WINNT = '0x0A00'
+        SEM_FAILCRITICALERRORS = '1'
+        HAVE_DBGHELP = '0'
 
-[built-in options]
-c_args = ['/wd4189']
-cpp_args = ['/wd4189']
-"@
+        [built-in options]
+        c_args = ['/wd4189']
+        cpp_args = ['/wd4189']
+        "@
         Set-Content $crossFile $content -Encoding utf8
         Write-Host "Cross file updated with UWP defines and warning suppressions"
 
