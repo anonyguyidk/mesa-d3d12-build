@@ -280,79 +280,83 @@ jobs:
     - name: Create d3d12_screen.cpp patch script
       shell: pwsh
       run: |
-        $script = @"
-import re
-file_path = "src/gallium/drivers/d3d12/d3d12_screen.cpp"
-with open(file_path, "r", encoding="utf-8") as f:
-    lines = f.readlines()
-
-# Patch 1: Find and wrap the WindowFromDC block
-for i, line in enumerate(lines):
-    if "defined(_WIN32) && !defined(_GAMING_XBOX) && defined(HAVE_GALLIUM_D3D12_GRAPHICS)" in line:
-        block_end = -1
-        for j in range(i, min(len(lines), i + 30)):
-            if "WindowFromDC" in lines[j]:
-                brace_count = 0
-                found_open = False
-                for k in range(j, min(len(lines), j + 20)):
-                    for ch in lines[k]:
-                        if ch == "{":
-                            brace_count += 1
-                            found_open = True
-                        elif ch == "}":
-                            brace_count -= 1
-                            if found_open and brace_count == 0:
-                                block_end = k
-                                break
-                    if block_end != -1:
-                        break
-                if block_end != -1:
-                    lines.insert(block_end + 1, "#endif /* UWP_INCOMPATIBLE */
-")
-                    lines[i] = lines[i].rstrip() + " && (!defined(WINAPI_FAMILY) || WINAPI_FAMILY != WINAPI_FAMILY_APP)
-"
-                    print(f"Patched WindowFromDC block at line {i+1}-{block_end+1}")
-                break
-
-# Patch 2: Find and wrap SHGetKnownFolderPath usage
-for i, line in enumerate(lines):
-    if "SHGetKnownFolderPath" in line and not line.strip().startswith("//"):
-        block_start = i
-        for j in range(i, max(-1, i - 10), -1):
-            if "d3d12_debug & D3D12_DEBUG_PIX" in lines[j]:
-                block_start = j
-                break
+        # Write Python patch script using Add-Content to avoid here-string issues
+        $scriptPath = "mesa/patch_d3d12_screen.py"
+        if (Test-Path $scriptPath) { Remove-Item $scriptPath }
         
-        block_end = -1
-        brace_count = 0
-        found_open = False
-        for j in range(block_start, min(len(lines), block_start + 30)):
-            for ch in lines[j]:
-                if ch == "{":
-                    brace_count += 1
-                    found_open = True
-                elif ch == "}":
-                    brace_count -= 1
-                    if found_open and brace_count == 0:
-                        block_end = j
-                        break
-            if block_end != -1:
-                break
-        
-        if block_end != -1:
-            lines.insert(block_end + 1, "#endif /* UWP_INCOMPATIBLE */
-")
-            lines.insert(block_start, "#if !defined(WINAPI_FAMILY) || WINAPI_FAMILY != WINAPI_FAMILY_APP
-")
-            print(f"Patched SHGetKnownFolderPath block at line {block_start+1}-{block_end+1}")
-        break
+        Add-Content -Path $scriptPath -Value 'import re'
+        Add-Content -Path $scriptPath -Value 'file_path = "src/gallium/drivers/d3d12/d3d12_screen.cpp"'
+        Add-Content -Path $scriptPath -Value 'with open(file_path, "r", encoding="utf-8") as f:'
+        Add-Content -Path $scriptPath -Value '    lines = f.readlines()'
+        Add-Content -Path $scriptPath -Value ''
+        Add-Content -Path $scriptPath -Value '# Patch 1: Find and wrap the WindowFromDC block'
+        Add-Content -Path $scriptPath -Value 'for i, line in enumerate(lines):'
+        Add-Content -Path $scriptPath -Value '    if "defined(_WIN32) && !defined(_GAMING_XBOX) && defined(HAVE_GALLIUM_D3D12_GRAPHICS)" in line:'
+        Add-Content -Path $scriptPath -Value '        block_end = -1'
+        Add-Content -Path $scriptPath -Value '        for j in range(i, min(len(lines), i + 30)):'
+        Add-Content -Path $scriptPath -Value '            if "WindowFromDC" in lines[j]:'
+        Add-Content -Path $scriptPath -Value '                brace_count = 0'
+        Add-Content -Path $scriptPath -Value '                found_open = False'
+        Add-Content -Path $scriptPath -Value '                for k in range(j, min(len(lines), j + 20)):'
+        Add-Content -Path $scriptPath -Value '                    for ch in lines[k]:'
+        Add-Content -Path $scriptPath -Value '                        if ch == "{":'
+        Add-Content -Path $scriptPath -Value '                            brace_count += 1'
+        Add-Content -Path $scriptPath -Value '                            found_open = True'
+        Add-Content -Path $scriptPath -Value '                        elif ch == "}":'
+        Add-Content -Path $scriptPath -Value '                            brace_count -= 1'
+        Add-Content -Path $scriptPath -Value '                            if found_open and brace_count == 0:'
+        Add-Content -Path $scriptPath -Value '                                block_end = k'
+        Add-Content -Path $scriptPath -Value '                                break'
+        Add-Content -Path $scriptPath -Value '                    if block_end != -1:'
+        Add-Content -Path $scriptPath -Value '                        break'
+        Add-Content -Path $scriptPath -Value '                if block_end != -1:'
+        Add-Content -Path $scriptPath -Value '                    lines.insert(block_end + 1, "#endif /* UWP_INCOMPATIBLE */\n")'
+        Add-Content -Path $scriptPath -Value '                    lines[i] = lines[i].rstrip() + " && (!defined(WINAPI_FAMILY) || WINAPI_FAMILY != WINAPI_FAMILY_APP)\n"'
+        Add-Content -Path $scriptPath -Value '                    print(f"Patched WindowFromDC block at line {i+1}-{block_end+1}")'
+        Add-Content -Path $scriptPath -Value '                break'
+        Add-Content -Path $scriptPath -Value ''
+        Add-Content -Path $scriptPath -Value '# Patch 2: Find and wrap SHGetKnownFolderPath usage'
+        Add-Content -Path $scriptPath -Value 'for i, line in enumerate(lines):'
+        Add-Content -Path $scriptPath -Value '    if "SHGetKnownFolderPath" in line and not line.strip().startswith("//"):'
+        Add-Content -Path $scriptPath -Value '        block_start = i'
+        Add-Content -Path $scriptPath -Value '        for j in range(i, max(-1, i - 10), -1):'
+        Add-Content -Path $scriptPath -Value '            if "d3d12_debug & D3D12_DEBUG_PIX" in lines[j]:'
+        Add-Content -Path $scriptPath -Value '                block_start = j'
+        Add-Content -Path $scriptPath -Value '                break'
+        Add-Content -Path $scriptPath -Value ''
+        Add-Content -Path $scriptPath -Value '        block_end = -1'
+        Add-Content -Path $scriptPath -Value '        brace_count = 0'
+        Add-Content -Path $scriptPath -Value '        found_open = False'
+        Add-Content -Path $scriptPath -Value '        for j in range(block_start, min(len(lines), block_start + 30)):'
+        Add-Content -Path $scriptPath -Value '            for ch in lines[j]:'
+        Add-Content -Path $scriptPath -Value '                if ch == "{":'
+        Add-Content -Path $scriptPath -Value '                    brace_count += 1'
+        Add-Content -Path $scriptPath -Value '                    found_open = True'
+        Add-Content -Path $scriptPath -Value '                elif ch == "}":'
+        Add-Content -Path $scriptPath -Value '                    brace_count -= 1'
+        Add-Content -Path $scriptPath -Value '                    if found_open and brace_count == 0:'
+        Add-Content -Path $scriptPath -Value '                        block_end = j'
+        Add-Content -Path $scriptPath -Value '                        break'
+        Add-Content -Path $scriptPath -Value '            if block_end != -1:'
+        Add-Content -Path $scriptPath -Value '                break'
+        Add-Content -Path $scriptPath -Value ''
+        Add-Content -Path $scriptPath -Value '        if block_end != -1:'
+        Add-Content -Path $scriptPath -Value '            lines.insert(block_end + 1, "#endif /* UWP_INCOMPATIBLE */\n")'
+        Add-Content -Path $scriptPath -Value '            lines.insert(block_start, "#if !defined(WINAPI_FAMILY) || WINAPI_FAMILY != WINAPI_FAMILY_APP\n")'
+        Add-Content -Path $scriptPath -Value '            print(f"Patched SHGetKnownFolderPath block at line {block_start+1}-{block_end+1}")'
+        Add-Content -Path $scriptPath -Value '        break'
+        Add-Content -Path $scriptPath -Value ''
+        Add-Content -Path $scriptPath -Value 'with open(file_path, "w", encoding="utf-8") as f:'
+        Add-Content -Path $scriptPath -Value '    f.writelines(lines)'
+        Add-Content -Path $scriptPath -Value 'print("Patched d3d12_screen.cpp for UWP")'
 
-with open(file_path, "w", encoding="utf-8") as f:
-    f.writelines(lines)
-print("Patched d3d12_screen.cpp for UWP")
-"@
-        Set-Content -Path "mesa/patch_d3d12_screen.py" -Value $script -Encoding UTF8
+    - name: Apply d3d12_screen.cpp patch
+      shell: pwsh
+      run: |
+        cd mesa
+        python patch_d3d12_screen.py
 
+    - name: Patch EGL meson.build for UWP
     - name: Apply d3d12_screen.cpp patch
       shell: pwsh
       run: |
