@@ -73,8 +73,136 @@ mesa_root, patch_path = find_paths()
 print(f"Mesa tree: {mesa_root}")
 print(f"Upstream patch: {patch_path}")
 
+def apply_with_python(patch_path, mesa_root):
+    """Apply the patch with a small pure-Python unified-diff applier.
+
+    Used as a fallback: the Windows git build rejects the empty-file entry in
+    the upstream patch ("git diff header lacks filename information when
+    removing 1 leading pathname component"), and the exact behaviour varies
+    between git versions. This applier only needs the hunks to match, which
+    they do exactly because the patch was generated against stock Mesa 26.2.0.
+    """
+    with open(patch_path, "r", encoding="utf-8") as f:
+        patch_lines = f.read().split("\n")
+
+    files = []          # list of dicts: path, is_new, hunks
+    current = None
+    i = 0
+    while i < len(patch_lines):
+        line = patch_lines[i]
+        if line.startswith("diff --git "):
+            # a/path b/path
+            parts = line.split(" ")
+            old_path = parts[2][2:]
+            new_path = parts[3][2:]
+            current = {
+                "old": old_path,
+                "new": new_path,
+                "is_new": False,
+                "hunks": [],
+            }
+            files.append(current)
+            i += 1
+            continue
+        if current is None:
+            i += 1
+            continue
+        if line.startswith("new file mode"):
+            current["is_new"] = True
+            i += 1
+            continue
+        if line.startswith("deleted file mode"):
+            current["is_delete"] = True
+            i += 1
+            continue
+        if line.startswith("@@"):
+            # @@ -old_start,old_count +new_start,new_count @@ optional section
+            header = line
+            import re as _re
+            m = _re.match(r"@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", header)
+            if not m:
+                i += 1
+                continue
+            old_start = int(m.group(1))
+            i += 1
+            body = []
+            while i < len(patch_lines):
+                bl = patch_lines[i]
+                if bl.startswith("@@") or bl.startswith("diff --git "):
+                    break
+                if bl.startswith("\\"):
+                    # "\ No newline at end of file"
+                    i += 1
+                    continue
+                if bl == "" and i == len(patch_lines) - 1:
+                    break
+                body.append(bl)
+                i += 1
+            current["hunks"].append((old_start, body))
+            continue
+        i += 1
+
+    applied = 0
+    for entry in files:
+        target_rel = entry["new"]
+        if entry.get("is_delete"):
+            target = os.path.join(mesa_root, target_rel)
+            if os.path.exists(target):
+                os.remove(target)
+            applied += 1
+            continue
+
+        target = os.path.join(mesa_root, target_rel)
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        if entry["is_new"] or not os.path.exists(target):
+            with open(target, "w", encoding="utf-8", newline="\n") as f:
+                f.write("")
+            original_lines = []
+        else:
+            with open(target, "r", encoding="utf-8", newline="") as f:
+                original_lines = f.read().split("\n")
+            if original_lines and original_lines[-1] == "":
+                original_lines.pop()
+
+        result = list(original_lines)
+        # Apply the hunks from the bottom up so the earlier offsets stay valid.
+        for old_start, body in reversed(entry["hunks"]):
+            old_chunk = [l[1:] for l in body if l.startswith((" ", "-"))]
+            new_chunk = [l[1:] for l in body if l.startswith((" ", "+"))]
+            start = old_start - 1
+            actual = result[start:start + len(old_chunk)]
+            if actual != old_chunk:
+                # Try to locate the context nearby (tolerate small offsets).
+                found = None
+                for delta in range(1, 200):
+                    for cand in (start - delta, start + delta):
+                        if cand < 0:
+                            continue
+                        if result[cand:cand + len(old_chunk)] == old_chunk:
+                            found = cand
+                            break
+                    if found is not None:
+                        break
+                if found is None:
+                    raise RuntimeError(
+                        f"context mismatch in {target_rel} at line {old_start}"
+                    )
+                start = found
+            result[start:start + len(old_chunk)] = new_chunk
+
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        with open(target, "w", encoding="utf-8", newline="\n") as f:
+            f.write("\n".join(result))
+            if result:
+                f.write("\n")
+        applied += 1
+
+    print(f"Upstream UWP port applied with the built-in applier ({applied} files)")
+    return applied
+
+
 # Try a plain apply first; if it fails because parts are already applied,
-# fall back to a 3-way merge.
+# fall back to a 3-way merge and finally to the built-in applier.
 check = subprocess.run(
     ["git", "apply", "--check", os.path.abspath(patch_path)],
     cwd=mesa_root, capture_output=True, text=True,
@@ -86,13 +214,19 @@ if check.returncode == 0:
     )
     print("Upstream UWP port applied cleanly (git apply)")
 else:
-    print("git apply --check failed, trying 3-way merge:")
+    print("git apply --check failed:")
     print(check.stderr.strip()[:2000])
-    subprocess.run(
+    merge = subprocess.run(
         ["git", "apply", "--3way", os.path.abspath(patch_path)],
-        cwd=mesa_root, check=True,
+        cwd=mesa_root, capture_output=True, text=True,
     )
-    print("Upstream UWP port applied (git apply --3way)")
+    if merge.returncode == 0:
+        print("Upstream UWP port applied (git apply --3way)")
+    else:
+        print("git apply --3way failed:")
+        print(merge.stderr.strip()[:2000])
+        print("Falling back to the built-in applier")
+        apply_with_python(patch_path, mesa_root)
 
 # The upstream patch only adds the `uwp` project option usage
 # (with_uwp = get_option('uwp')); the option itself has to exist in

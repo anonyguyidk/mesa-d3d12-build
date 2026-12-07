@@ -838,6 +838,8 @@ index d285f70378b..d0988413013 100644
 diff --git a/src/gallium/targets/wgl/dummy_uwp.cpp b/src/gallium/targets/wgl/dummy_uwp.cpp
 new file mode 100644
 index 00000000000..e69de29bb2d
+--- /dev/null
++++ b/src/gallium/targets/wgl/dummy_uwp.cpp
 diff --git a/src/gallium/targets/wgl/gallium_wgl.def.in b/src/gallium/targets/wgl/gallium_wgl.def.in
 index 412225f631f..4bebbedb02f 100644
 --- a/src/gallium/targets/wgl/gallium_wgl.def.in
