@@ -1,7 +1,7 @@
 import re
 import os
 
-file_path = "mesa/src/egl/meson.build"
+file_path = "src/egl/meson.build"
 if not os.path.exists(file_path):
     print(f"File not found: {file_path}")
     exit(1)
