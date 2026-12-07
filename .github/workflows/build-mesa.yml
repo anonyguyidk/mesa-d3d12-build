@@ -61,9 +61,7 @@ jobs:
         Invoke-WebRequest -Uri $llvmUrl -OutFile $installer
         Start-Process -FilePath $installer -ArgumentList "/S", "/D=C:\LLVM" -Wait
         $env:PATH += ";C:\LLVM\bin"
-        [Environment]::SetEnvironmentVariable("LLVM_DIR", "C:\LLVM\lib\cmake\llvm", "Process")
         Write-Host "LLVM installed"
-        Write-Host "LLVM_DIR=$env:LLVM_DIR"
         Write-Host "CMake config exists: $(Test-Path 'C:\LLVM\lib\cmake\llvm\LLVMConfig.cmake')"
 
     - name: Download Mesa source
@@ -301,7 +299,7 @@ jobs:
         else:
             print("microsoft-experimental vulkan driver already disabled or pattern not found")
 
-    - name: Create minimal native file
+    - name: Create native file with cmake_prefix_path
       shell: pwsh
       run: |
         $nativeFile = "mesa/native-file.txt"
@@ -312,9 +310,12 @@ jobs:
         ar = 'lib'
         ld = 'link'
         exe_wrapper = ''
+
+        [properties]
+        cmake_prefix_path = ['C:/LLVM/lib/cmake']
         "@
         Set-Content $nativeFile $content -Encoding utf8
-        Write-Host "Minimal native file created"
+        Write-Host "Native file with cmake_prefix_path created"
 
     - name: Configure Mesa build
       shell: pwsh
@@ -327,6 +328,7 @@ jobs:
             [Environment]::SetEnvironmentVariable($matches[1], $matches[2], 'Process')
           }
         }
+        # Set LLVM env vars AFTER vcvars capture, in same process scope
         $env:PATH += ";C:\LLVM\bin;C:\Program Files\winflexbison3"
         $env:LLVM_DIR = "C:\LLVM\lib\cmake\llvm"
         $env:CMAKE_PREFIX_PATH = "C:\LLVM\lib\cmake"
