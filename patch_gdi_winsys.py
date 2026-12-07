@@ -1,5 +1,12 @@
 import re
-file_path = "mesa/src/gallium/winsys/sw/gdi/meson.build"
+import os
+
+# The script runs from the mesa/ directory
+file_path = "src/gallium/winsys/sw/gdi/meson.build"
+if not os.path.exists(file_path):
+    print(f"File not found: {file_path}")
+    exit(1)
+
 with open(file_path, "r", encoding="utf-8") as f:
     content = f.read()
 
