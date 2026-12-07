@@ -19,8 +19,8 @@ with open(file_path, "r", encoding="utf-8") as f:
 # Find VS_FIXEDFILEINFO and then search backwards for the #if
 if "VS_FIXEDFILEINFO" in content and "WINAPI_FAMILY" not in content:
     idx = content.find("VS_FIXEDFILEINFO")
-    # Search backwards up to 500 chars for the #if line
-    search_start = max(0, idx - 500)
+    # Search backwards up to 2000 chars for the #if line
+    search_start = max(0, idx - 2000)
     search_area = content[search_start:idx]
     
     old_line = '#if defined(_WIN32) && !defined(_GAMING_XBOX)'
@@ -38,7 +38,7 @@ if "VS_FIXEDFILEINFO" in content and "WINAPI_FAMILY" not in content:
         print("Patched dxil_validator.cpp for UWP")
     else:
         # Debug: print what we found
-        print(f"Search area: {repr(search_area)}")
+        print(f"Search area (last 500 chars): {repr(search_area[-500:])}")
         print("Could not find #if line to patch")
         exit(1)
 else:
