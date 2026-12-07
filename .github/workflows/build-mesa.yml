@@ -207,9 +207,10 @@ jobs:
         $content = Get-Content $file -Raw
         
         # Wrap platform windows specific linking in condition to skip for UWP
-        $old = "if with_platform_windows`r`n  link_for_egl += libgallium_wgl`r`nendif"
-        $new = "if with_platform_windows and not meson.get_compiler('c').has_define('WINAPI_FAMILY', prefix: '#define WINAPI_FAMILY WINAPI_FAMILY_APP')`r`n  link_for_egl += libgallium_wgl`r`nendif"
-        $content = $content.Replace($old, $new)
+        # Use regex to match with flexible whitespace
+        $content = [System.Text.RegularExpressions.Regex]::Replace($content,
+          "(?ms)if with_platform_windows\s+\n\s+link_for_egl \+= libgallium_wgl\s+\nendif",
+          "if with_platform_windows and not meson.get_compiler('c').has_define('WINAPI_FAMILY', prefix: '#define WINAPI_FAMILY WINAPI_FAMILY_APP')\n  link_for_egl += libgallium_wgl\nendif")
         
         Set-Content $file $content -Encoding utf8
         Write-Host "Patched EGL meson.build for UWP"
