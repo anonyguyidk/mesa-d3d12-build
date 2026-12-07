@@ -118,71 +118,71 @@ jobs:
       run: |
         file_path = "mesa/src/util/u_debug_symbol.c"
         with open(file_path, "r", encoding="utf-8") as f:
-            lines = f.readlines()
+            content = f.read()
         
-        # The file has DbgHelp-dependent code that needs to be guarded by #if HAVE_DBGHELP
-        # We'll do a line-by-line approach to avoid breaking the file structure.
-        # Strategy: Find the region that uses DbgHelp types and wrap it.
+        # The file structure:
+        # 1. #ifdef HAVE_DBGHELP ... #include <dbghelp.h> ... #endif (around line 20-30)
+        # 2. Multiple #define DBGHELP_DISPATCH(...) macros (around line 35-110)
+        # 3. Function implementations using DbgHelp types (u_debug_get_symbol, u_debug_print_stack)
+        # 4. #undef DBGHELP_DISPATCH (around line 230)
         
-        # First, let's find all lines that contain DbgHelp-related symbols
-        dbghelp_symbols = ['PSYMBOL_INFO', 'IMAGEHLP_LINE', 'SymFromAddr', 'SymGetLineFromAddr64', 
-                           'SymInitialize', 'SymCleanup', 'DBGHELP_DISPATCH', '#include <dbghelp.h>']
+        # The problem: The DBGHELP_DISPATCH macros and function implementations are OUTSIDE
+        # the initial #ifdef HAVE_DBGHELP guard. We need to wrap ALL of them.
         
-        # Find the first and last line that contains DbgHelp symbols (excluding comments)
-        first_dbghelp_line = -1
-        last_dbghelp_line = -1
-        for i, line in enumerate(lines):
-            stripped = line.strip()
-            if stripped.startswith('//') or stripped.startswith('/*'):
-                continue
-            for sym in dbghelp_symbols:
-                if sym in line:
-                    if first_dbghelp_line == -1:
-                        first_dbghelp_line = i
-                    last_dbghelp_line = i
-                    break
+        # Strategy: Find the first DBGHELP_DISPATCH macro and wrap everything from there
+        # to the end of the last DbgHelp-using function in #if HAVE_DBGHELP ... #endif
         
-        if first_dbghelp_line == -1:
-            raise SystemExit("No DbgHelp symbols found in file")
+        start_marker = 'DBGHELP_DISPATCH('
+        start = content.find(start_marker)
+        if start == -1:
+            raise SystemExit("DBGHELP_DISPATCH not found")
         
-        # Extend last_dbghelp_line to include the full function (find closing brace at column 0)
-        if last_dbghelp_line < len(lines) - 1:
-            for i in range(last_dbghelp_line + 1, len(lines)):
-                if lines[i].startswith('}') and (i == 0 or lines[i-1].strip() != '}'):
-                    # Found a closing brace at column 0 - end of function
-                    last_dbghelp_line = i
-                    break
+        # Find the #undef DBGHELP_DISPATCH
+        undef_marker = '#undef DBGHELP_DISPATCH'
+        undef_pos = content.find(undef_marker)
+        if undef_pos == -1:
+            raise SystemExit("#undef DBGHELP_DISPATCH not found")
         
-        # Now wrap from first_dbghelp_line to last_dbghelp_line (inclusive)
-        # But we need to be careful about existing #ifdef HAVE_DBGHELP guards
-        
-        # Check if there's already a #ifdef HAVE_DBGHELP before first_dbghelp_line
-        has_guard = False
-        for i in range(max(0, first_dbghelp_line - 10), first_dbghelp_line):
-            if '#ifdef HAVE_DBGHELP' in lines[i] or '#if HAVE_DBGHELP' in lines[i]:
-                has_guard = True
-                break
-        
-        output = []
-        if has_guard:
-            # There's already a guard - we need to extend it
-            # For simplicity, let's just add a nested guard around the inner region
-            # This is safer than trying to modify the existing guard
-            output.extend(lines[:first_dbghelp_line])
-            output.append("#if HAVE_DBGHELP\n")
-            output.extend(lines[first_dbghelp_line:last_dbghelp_line+1])
-            output.append("#endif /* HAVE_DBGHELP */\n")
-            output.extend(lines[last_dbghelp_line+1:])
+        # Find end of line after #undef
+        end = content.find('\n', undef_pos)
+        if end == -1:
+            end = len(content)
         else:
-            # No existing guard - wrap the entire region
-            output.extend(lines[:first_dbghelp_line])
-            output.append("#if HAVE_DBGHELP\n")
-            output.extend(lines[first_dbghelp_line:last_dbghelp_line+1])
-            output.append("#endif /* HAVE_DBGHELP */\n")
-            output.extend(lines[last_dbghelp_line+1:])
+            end += 1  # Include the newline
+        
+        # Now we need to also include the function implementations that use DbgHelp types
+        # These come AFTER the #undef. Find the last function that uses DbgHelp types.
+        # Look for the last occurrence of DbgHelp types in function bodies
+        dbghelp_types = ['PSYMBOL_INFO', 'IMAGEHLP_LINE', 'SymFromAddr', 'SymGetLineFromAddr64', 
+                         'SymInitialize', 'SymCleanup', 'SYMBOL_INFO']
+        last_dbghelp_pos = end
+        for dtype in dbghelp_types:
+            pos = content.rfind(dtype)
+            if pos > last_dbghelp_pos:
+                # Find the end of this function (next '^}' at column 0)
+                brace_pos = content.find('\n}', pos)
+                if brace_pos != -1:
+                    next_newline = content.find('\n', brace_pos)
+                    if next_newline != -1:
+                        last_dbghelp_pos = max(last_dbghelp_pos, next_newline + 1)
+        
+        # Also check for u_debug_print_stack and u_debug_get_symbol function endings
+        for func in ['u_debug_print_stack', 'u_debug_get_symbol']:
+            pos = content.rfind(func)
+            if pos > last_dbghelp_pos:
+                brace_pos = content.find('\n}', pos)
+                if brace_pos != -1:
+                    next_newline = content.find('\n', brace_pos)
+                    if next_newline != -1:
+                        last_dbghelp_pos = max(last_dbghelp_pos, next_newline + 1)
+        
+        # Now wrap from start to last_dbghelp_pos
+        block = content[start:last_dbghelp_pos]
+        wrapped = f"#if HAVE_DBGHELP\n{block}#endif\n"
+        content = content[:start] + wrapped + content[last_dbghelp_pos:]
         
         with open(file_path, "w", encoding="utf-8") as f:
-            f.writelines(output)
+            f.write(content)
         print("Patched u_debug_symbol.c for UWP")
 
     - name: Patch dxil_validator.cpp for UWP
