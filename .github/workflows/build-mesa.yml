@@ -161,7 +161,7 @@ jobs:
       shell: pwsh
       run: |
         cd mesa
-        $file = "src\gallium	argets\wgl\meson.build"
+        $file = "src/gallium/targets/wgl/meson.build"
         $content = Get-Content $file -Raw
         
         # Wrap entire target in condition to skip for UWP
