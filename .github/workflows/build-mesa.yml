@@ -312,6 +312,7 @@ jobs:
         ar = 'lib'
         ld = 'link'
         exe_wrapper = ''
+        llvm-config = 'C:/LLVM/bin/llvm-config.exe'
 
         [host_machine]
         system = 'windows'
@@ -330,7 +331,7 @@ jobs:
         cpp_args = ['/wd4189', '/DWINAPI_FAMILY=WINAPI_FAMILY_APP', '/D_WIN32_WINNT=0x0A00', '/DSEM_FAILCRITICALERRORS=1', '/DHAVE_DBGHELP=0']
         "@
         Set-Content $crossFile $content -Encoding utf8
-        Write-Host "Cross file updated with UWP defines and warning suppressions"
+        Write-Host "Cross file updated with UWP defines, warning suppressions, and llvm-config"
 
     - name: Configure Mesa build
       shell: pwsh
