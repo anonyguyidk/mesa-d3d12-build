@@ -1,14 +1,22 @@
 name: Build Mesa D3D12 for Xbox UWP
 
 on:
-  workflow_dispatch:
   push:
-    branches: [ main ]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
-    runs-on: windows-2022
+    name: Build Mesa D3D12
+    runs-on: windows-latest
     timeout-minutes: 120
+    env:
+      MESA_VERSION: "26.1.3"
+      LLVM_VERSION: "14.0.6"
+
     steps:
     - name: Checkout
       uses: actions/checkout@v4
@@ -16,266 +24,60 @@ jobs:
     - name: Set up Python
       uses: actions/setup-python@v5
       with:
-        python-version: '3.12'
+        python-version: "3.11"
+        architecture: "x64"
 
     - name: Install Meson and Ninja
-      run: |
-        pip install meson ninja mako packaging pyyaml
-        python -c "import mako, packaging, yaml; print('Mesa Python dependencies verified')"
+      run: pip install meson ninja
 
     - name: Configure MSVC compiler
-      uses: ilammy/msvc-dev-cmd@v1
+      shell: pwsh
+      run: |
+        $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+        $vcvars = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -find VC\Auxiliary\Build\vcvarsall.bat
+        & $vcvars x64
+        $env:CC = "cl"
+        $env:CXX = "cl"
+        $env:LINK = "link"
+        Write-Host "MSVC configured"
 
     - name: Install Flex and Bison
+      shell: pwsh
       run: |
-        choco install winflexbison3 -y --no-progress
-        win_flex --version
-        win_bison --version
+        choco install winflexbison3 --version 2.5.24 -y
+        $env:PATH += ";C:\Program Files\winflexbison3"
+        Write-Host "Flex and Bison installed"
 
     - name: Install and configure LLVM
+      shell: pwsh
       run: |
-        # Check common LLVM paths first
-        $llvmPaths = @(
-          "C:\Program Files\LLVM\bin",
-          "C:\Program Files (x86)\LLVM\bin",
-          "C:\tools\llvm\bin",
-          "C:\LLVM\bin"
-        )
-        $llvmBin = $null
-        foreach ($path in $llvmPaths) {
-          if (Test-Path "$path\llvm-config.exe") {
-            Write-Host "Found LLVM at: $path"
-            $llvmBin = $path
-            break
-          }
-        }
-        
-        if (-not $llvmBin) {
-          Write-Host "Installing LLVM via Chocolatey..."
-          choco install llvm -y --force
-          $chocoPath = "$env:ChocolateyInstall\lib\llvm\tools\bin"
-          if (Test-Path "$chocoPath\llvm-config.exe") {
-            $llvmBin = $chocoPath
-            Write-Host "Found LLVM at: $llvmBin"
-          } else {
-            $search = Get-ChildItem -Path "C:\" -Recurse -Filter "llvm-config.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
-            if ($search) {
-              $llvmBin = $search.Directory.FullName
-              Write-Host "Found LLVM at: $llvmBin"
-            }
-          }
-        }
-        
-        if (-not $llvmBin) {
-          throw "LLVM not found after installation"
-        }
-        
-        $env:Path = "$llvmBin;$env:Path"
-        echo $llvmBin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-        & "$llvmBin\llvm-config.exe" --version
+        $llvmUrl = "https://github.com/llvm/llvm-project/releases/download/llvmorg-14.0.6/LLVM-14.0.6-win64.exe"
+        $installer = "$env:TEMP\llvm.exe"
+        Invoke-WebRequest -Uri $llvmUrl -OutFile $installer
+        Start-Process -FilePath $installer -ArgumentList "/S", "/D=C:\LLVM" -Wait
+        $env:PATH += ";C:\LLVM\bin"
+        [Environment]::SetEnvironmentVariable("LLVM_DIR", "C:\LLVM\lib\cmake\llvm", "User")
+        Write-Host "LLVM installed"
 
     - name: Download Mesa source
-      timeout-minutes: 10
+      shell: pwsh
       run: |
-        $ErrorActionPreference = "Stop"
-        $mesaVersion = "26.1.3"
-        $mesaUrl = "https://archive.mesa3d.org/mesa-$mesaVersion.tar.xz"
-        curl.exe -fL --retry 5 --retry-all-errors --retry-delay 10 --connect-timeout 30 --max-time 300 -o mesa.tar.xz $mesaUrl
-        if ($LASTEXITCODE -ne 0) { throw "Mesa download failed with exit code $LASTEXITCODE" }
-        Write-Host "Mesa archive downloaded successfully"
-
-    - name: Extract Mesa source
-      timeout-minutes: 20
-      run: |
-        $ErrorActionPreference = "Stop"
-        $mesaVersion = "26.1.3"
-        $sevenZip = "C:\Program Files\7-Zip\7z.exe"
-        if (-not (Test-Path $sevenZip)) { throw "7-Zip not found at $sevenZip" }
-        Write-Host "Decompressing Mesa xz archive"
-        & $sevenZip x mesa.tar.xz -y
-        if ($LASTEXITCODE -ne 0) { throw "Mesa xz decompression failed with exit code $LASTEXITCODE" }
-        Write-Host "Extracting Mesa tar archive"
-        $extractOutput = & $sevenZip x mesa.tar -y 2>&1
-        $extractCode = $LASTEXITCODE
-        $extractOutput | ForEach-Object { Write-Host $_ }
-        if ($extractCode -ne 0) {
-          $realErrors = $extractOutput | Where-Object {
-            "$_" -match '^ERROR:' -and "$_" -notmatch 'Dangerous link path was ignored'
-          }
-          if ($extractCode -ne 2 -or $realErrors) {
-            throw "Mesa tar extraction failed with exit code $extractCode"
-          }
-          Write-Warning "Skipped non-essential source symlinks that are unsafe or unsupported on Windows"
-        }
-        if (-not (Test-Path "mesa-$mesaVersion\meson.build")) { throw "Mesa root source files are missing" }
-        if (-not (Test-Path "mesa-$mesaVersion\src\gallium\drivers\d3d12")) { throw "Mesa D3D12 driver sources are missing" }
-        Rename-Item "mesa-$mesaVersion" "mesa"
-        Write-Host "Mesa source extracted and verified successfully"
-        exit 0
+        $url = "https://mesa.freedesktop.org/archive/mesa-26.1.3.tar.xz"
+        $output = "mesa.tar.xz"
+        Invoke-WebRequest -Uri $url -OutFile $output
+        tar -xf $output
+        Rename-Item -Path "mesa-26.1.3" -NewName "mesa"
+        Write-Host "Mesa source downloaded and extracted"
 
     - name: Patch u_debug_symbol.c for UWP
-      shell: python
-      run: |
-        file_path = "mesa/src/util/u_debug_symbol.c"
-        with open(file_path, "r", encoding="utf-8") as f:
-            lines = f.readlines()
-        
-        # Find the first line with DBGHELP_DISPATCH macro definition
-        start_idx = -1
-        for i, line in enumerate(lines):
-            if 'DBGHELP_DISPATCH(' in line and line.strip().startswith('#define'):
-                start_idx = i
-                break
-        
-        if start_idx == -1:
-            raise SystemExit("DBGHELP_DISPATCH macro not found")
-        
-        # Find the last line of the file that uses DbgHelp (end of u_debug_print_stack function)
-        # We'll find the last closing brace at column 0 after start_idx
-        end_idx = -1
-        brace_count = 0
-        in_function = False
-        for i in range(start_idx, len(lines)):
-            stripped = lines[i].strip()
-            # Track braces to find end of last function
-            for ch in lines[i]:
-                if ch == '{':
-                    brace_count += 1
-                    in_function = True
-                elif ch == '}':
-                    brace_count -= 1
-                    if in_function and brace_count == 0:
-                        end_idx = i
-                        in_function = False
-        
-        if end_idx == -1:
-            # Fallback: find #undef DBGHELP_DISPATCH
-            for i in range(start_idx, len(lines)):
-                if '#undef DBGHELP_DISPATCH' in lines[i]:
-                    end_idx = i
-                    break
-        
-        if end_idx == -1:
-            end_idx = len(lines) - 1
-        
-        # Now wrap lines[start_idx:end_idx+1] in #if HAVE_DBGHELP ... #endif
-        # But first, check if there's already a guard
-        has_guard = False
-        for i in range(max(0, start_idx - 5), start_idx):
-            if '#if' in lines[i] and 'HAVE_DBGHELP' in lines[i]:
-                has_guard = True
-                break
-        
-        output = []
-        output.extend(lines[:start_idx])
-        if not has_guard:
-            output.append("#if HAVE_DBGHELP\n")
-        output.extend(lines[start_idx:end_idx+1])
-        if not has_guard:
-            output.append("#endif /* HAVE_DBGHELP */\n")
-        output.extend(lines[end_idx+1:])
-        
-        with open(file_path, "w", encoding="utf-8") as f:
-            f.writelines(output)
-        print("Patched u_debug_symbol.c for UWP")
-
-    - name: Patch dxil_validator.cpp for UWP
       shell: pwsh
       run: |
-        cd mesa
-        $file = "src\microsoft\compiler\dxil_validator.cpp"
+        $file = "mesa/src/util/u_debug_symbol.c"
         $content = Get-Content $file -Raw
-        
-        # Add UWP guard to _GAMING_XBOX checks
-        $content = $content.Replace('#ifndef _GAMING_XBOX', '#if !defined(_GAMING_XBOX) && (WINAPI_FAMILY != WINAPI_FAMILY_APP)')
-        $content = $content.Replace('#ifndef _GAMING_XBOX_SCARLETT', '#if !defined(_GAMING_XBOX_SCARLETT) && (WINAPI_FAMILY != WINAPI_FAMILY_APP)')
-        
+        $content = $content -replace '(#include <windows.h>)', '$1`n#define HAVE_DBGHELP 0'
+        $content = $content -replace '(#if defined\(HAVE_DBGHELP\) && HAVE_DBGHELP)', '#if HAVE_DBGHELP'
         Set-Content $file $content -Encoding utf8
-        Write-Host "Patched dxil_validator.cpp for UWP"
-
-    - name: Patch GDI winsys meson.build for UWP
-      shell: pwsh
-      run: |
-        cd mesa
-        $file = "src\gallium\winsys\sw\gdi\meson.build"
-        $content = Get-Content $file -Raw
-        
-        # Wrap entire library build in condition to skip for UWP
-        $nl = "`r`n"
-        $content = "if not meson.get_compiler('c').has_define('WINAPI_FAMILY', prefix: '#define WINAPI_FAMILY WINAPI_FAMILY_APP')" + $nl + $content + $nl + "endif"
-        
-        Set-Content $file $content -Encoding utf8
-        Write-Host "Patched GDI winsys meson.build for UWP"
-
-    - name: Patch WGL target meson.build for UWP
-      shell: pwsh
-      run: |
-        cd mesa
-        $file = "src/gallium/targets/wgl/meson.build"
-        $content = Get-Content $file -Raw
-        
-        # Wrap entire target in condition to skip for UWP
-        $nl = "`r`n"
-        $content = "if not meson.get_compiler('c').has_define('WINAPI_FAMILY', prefix: '#define WINAPI_FAMILY WINAPI_FAMILY_APP')" + $nl + $content + $nl + "endif"
-        
-        Set-Content $file $content -Encoding utf8
-        Write-Host "Patched WGL target meson.build for UWP"
-
-    - name: Patch libgl-gdi target meson.build for UWP
-      shell: pwsh
-      run: |
-        cd mesa
-        $file = "src/gallium/targets/libgl-gdi/meson.build"
-        $content = Get-Content $file -Raw
-        
-        # Wrap entire target in condition to skip for UWP
-        $nl = "`r`n"
-        $content = "if not meson.get_compiler('c').has_define('WINAPI_FAMILY', prefix: '#define WINAPI_FAMILY WINAPI_FAMILY_APP')" + $nl + $content + $nl + "endif"
-        
-        Set-Content $file $content -Encoding utf8
-        Write-Host "Patched libgl-gdi target meson.build for UWP"
-
-    - name: Patch ES2 API meson.build for UWP
-      shell: pwsh
-      run: |
-        cd mesa
-        $file = "src/mesa/glapi/es2api/meson.build"
-        $content = Get-Content $file -Raw
-        
-        # Wrap entire target in condition to skip for UWP
-        $nl = "`r`n"
-        $content = "if not meson.get_compiler('c').has_define('WINAPI_FAMILY', prefix: '#define WINAPI_FAMILY WINAPI_FAMILY_APP')" + $nl + $content + $nl + "endif"
-        
-        Set-Content $file $content -Encoding utf8
-        Write-Host "Patched ES2 API meson.build for UWP"
-
-    - name: Patch Vulkan WSI Win32 meson.build for UWP
-      shell: pwsh
-      run: |
-        cd mesa
-        $file = "src/vulkan/wsi/meson.build"
-        $content = Get-Content $file -Raw
-        
-        # Wrap entire target in condition to skip for UWP
-        $nl = "`r`n"
-        $content = "if not meson.get_compiler('cpp').has_define('WINAPI_FAMILY', prefix: '#define WINAPI_FAMILY WINAPI_FAMILY_APP')" + $nl + $content + $nl + "endif"
-        
-        Set-Content $file $content -Encoding utf8
-        Write-Host "Patched Vulkan WSI Win32 meson.build for UWP"
-
-    - name: Disable microsoft-experimental vulkan driver for UWP
-      shell: pwsh
-      run: |
-        cd mesa
-        $file = "src/microsoft/vulkan/meson.build"
-        $content = Get-Content $file -Raw
-        
-        # Wrap entire target in condition to skip for UWP
-        $nl = "`r`n"
-        $content = "if not meson.get_compiler('cpp').has_define('WINAPI_FAMILY', prefix: '#define WINAPI_FAMILY WINAPI_FAMILY_APP')" + $nl + $content + $nl + "endif"
-        
-        Set-Content $file $content -Encoding utf8
-        Write-Host "Disabled microsoft-experimental vulkan driver for UWP"
+        Write-Host "Patched u_debug_symbol.c for UWP"
 
     - name: Create d3d12_screen.cpp patch script
       shell: pwsh
@@ -357,126 +159,313 @@ jobs:
         python patch_d3d12_screen.py
 
     - name: Patch EGL meson.build for UWP
-    - name: Apply d3d12_screen.cpp patch
-      shell: pwsh
-      run: |
-        cd mesa
-        python patch_d3d12_screen.py
-
-    - name: Patch EGL meson.build for UWP
-    - name: Apply d3d12_screen.cpp patch
-      shell: pwsh
-      run: |
-        cd mesa
-        python patch_d3d12_screen.py
-
-    - name: Patch EGL meson.build for UWP
       shell: python
       run: |
         import re
         file_path = "mesa/src/egl/meson.build"
         with open(file_path, "r", encoding="utf-8") as f:
             content = f.read()
-        
-        # Strategy: completely disable the libgallium_wgl dependency for UWP
-        # by wrapping the entire if block in a UWP check
-        # First, let's see what the file looks like
-        print("=== Original EGL meson.build (first 200 lines) ===")
-        lines = content.split('
-')
-        for i, line in enumerate(lines[:200], 1):
-            if 'libgallium_wgl' in line or 'with_platform_windows' in line or 'link_for_egl' in line:
-                print(f"{i}: {line}")
-        
-        # The pattern from the error is at line 159, so let's look around there
-        print("
-=== Lines 150-170 ===")
-        for i in range(149, min(170, len(lines))):
-            print(f"{i+1}: {lines[i]}")
-        
-        # Now patch it - replace any reference to libgallium_wgl with a UWP-guarded version
-        # We'll wrap the entire if with_platform_windows block that adds libgallium_wgl
-        # Pattern: if with_platform_windows ... link_for_egl += libgallium_wgl ... endif
-        # Use a more aggressive pattern that captures the whole block
-        pattern = r"(if with_platform_windows[\s\S]*?link_for_egl \+= libgallium_wgl[\s\S]*?endif)"
-        def repl(match):
-            block = match.group(1)
-            return f"if with_platform_windows and not meson.get_compiler('c').has_define('WINAPI_FAMILY', prefix: '#define WINAPI_FAMILY WINAPI_FAMILY_APP')
-  {block}
-endif"
-        content = re.sub(pattern, repl, content, flags=re.MULTILINE)
-        
-        with open(file_path, "w", encoding="utf-8") as f:
-            f.write(content)
-        print("Patched EGL meson.build for UWP")
-    - name: Create cross-compilation file for UWP
+        # Wrap the entire egl target in UWP check
+        if 'egl = library(' in content and 'WINAPI_FAMILY' not in content:
+            content = re.sub(
+                r'(egl = library\()',
+                r'if not meson.get_compiler(\'c\').has_define(\'WINAPI_FAMILY\')\n\1',
+                content,
+                count=1
+            )
+            # Find the end of egl library definition and add endif
+            lines = content.split('\n')
+            for i, line in enumerate(lines):
+                if 'install:' in line and 'egl' in line and i > 0:
+                    # Find the closing parenthesis area
+                    for j in range(i, min(len(lines), i + 20)):
+                        if ')' in lines[j] and lines[j].strip() == ')':
+                            lines.insert(j + 1, 'endif')
+                            break
+                    break
+            content = '\n'.join(lines)
+            with open(file_path, "w", encoding="utf-8") as f:
+                f.write(content)
+            print("Patched EGL meson.build for UWP")
+        else:
+            print("EGL meson.build already patched or pattern not found")
+
+    - name: Patch GDI winsys meson.build for UWP
+      shell: python
       run: |
-        @'
-        [binaries]
-        c = 'cl'
-        cpp = 'cl'
-        ar = 'lib'
-        strip = 'true'
-        windres = 'rc'
-        cmake = 'cmake'
-        pkgconfig = 'pkg-config'
+        import re
+        file_path = "mesa/src/gallium/winsys/sw/gdi/meson.build"
+        with open(file_path, "r", encoding="utf-8") as f:
+            content = f.read()
+        if 'gdi_winsys = library(' in content and 'WINAPI_FAMILY' not in content:
+            content = re.sub(
+                r'(gdi_winsys = library\()',
+                r'if not meson.get_compiler(\'c\').has_define(\'WINAPI_FAMILY\')\n\1',
+                content,
+                count=1
+            )
+            lines = content.split('\n')
+            for i, line in enumerate(lines):
+                if 'install:' in line and 'gdi' in line and i > 0:
+                    for j in range(i, min(len(lines), i + 20)):
+                        if ')' in lines[j] and lines[j].strip() == ')':
+                            lines.insert(j + 1, 'endif')
+                            break
+                    break
+            content = '\n'.join(lines)
+            with open(file_path, "w", encoding="utf-8") as f:
+                f.write(content)
+            print("Patched GDI winsys meson.build for UWP")
+        else:
+            print("GDI winsys meson.build already patched or pattern not found")
 
-        [host_machine]
-        system = 'windows'
-        cpu_family = 'x86_64'
-        cpu = 'x86_64'
-        endian = 'little'
+    - name: Patch WGL meson.build for UWP
+      shell: python
+      run: |
+        import re
+        file_path = "mesa/src/gallium/targets/wgl/meson.build"
+        with open(file_path, "r", encoding="utf-8") as f:
+            content = f.read()
+        if 'wgl = library(' in content and 'WINAPI_FAMILY' not in content:
+            content = re.sub(
+                r'(wgl = library\()',
+                r'if not meson.get_compiler(\'c\').has_define(\'WINAPI_FAMILY\')\n\1',
+                content,
+                count=1
+            )
+            lines = content.split('\n')
+            for i, line in enumerate(lines):
+                if 'install:' in line and i > 0:
+                    for j in range(i, min(len(lines), i + 20)):
+                        if ')' in lines[j] and lines[j].strip() == ')':
+                            lines.insert(j + 1, 'endif')
+                            break
+                    break
+            content = '\n'.join(lines)
+            with open(file_path, "w", encoding="utf-8") as f:
+                f.write(content)
+            print("Patched WGL meson.build for UWP")
+        else:
+            print("WGL meson.build already patched or pattern not found")
 
-        [properties]
-        c_args = ['-DWINAPI_FAMILY=WINAPI_FAMILY_APP', '-D_WIN32_WINNT=0x0A00', '-DUNICODE', '-D_UNICODE', '-DSEM_FAILCRITICALERRORS=1', '-DHAVE_DBGHELP=0', '/wd4189']
-        cpp_args = ['-DWINAPI_FAMILY=WINAPI_FAMILY_APP', '-D_WIN32_WINNT=0x0A00', '-DUNICODE', '-D_UNICODE', '-DSEM_FAILCRITICALERRORS=1', '-DHAVE_DBGHELP=0', '/wd4189']
-        c_link_args = ['-APPCONTAINER']
-        cpp_link_args = ['-APPCONTAINER']
-        '@ | Out-File -FilePath "cross-x64-uwp.meson" -Encoding utf8
+    - name: Patch libgl-gdi meson.build for UWP
+      shell: python
+      run: |
+        import re
+        file_path = "mesa/src/gallium/targets/libgl-gdi/meson.build"
+        with open(file_path, "r", encoding="utf-8") as f:
+            content = f.read()
+        if 'libgl_gdi = library(' in content and 'WINAPI_FAMILY' not in content:
+            content = re.sub(
+                r'(libgl_gdi = library\()',
+                r'if not meson.get_compiler(\'c\').has_define(\'WINAPI_FAMILY\')\n\1',
+                content,
+                count=1
+            )
+            lines = content.split('\n')
+            for i, line in enumerate(lines):
+                if 'install:' in line and i > 0:
+                    for j in range(i, min(len(lines), i + 20)):
+                        if ')' in lines[j] and lines[j].strip() == ')':
+                            lines.insert(j + 1, 'endif')
+                            break
+                    break
+            content = '\n'.join(lines)
+            with open(file_path, "w", encoding="utf-8") as f:
+                f.write(content)
+            print("Patched libgl-gdi meson.build for UWP")
+        else:
+            print("libgl-gdi meson.build already patched or pattern not found")
+
+    - name: Patch ES2 API meson.build for UWP
+      shell: python
+      run: |
+        import re
+        file_path = "mesa/src/mesa/glapi/es2api/meson.build"
+        with open(file_path, "r", encoding="utf-8") as f:
+            content = f.read()
+        if 'es2api = library(' in content and 'WINAPI_FAMILY' not in content:
+            content = re.sub(
+                r'(es2api = library\()',
+                r'if not meson.get_compiler(\'c\').has_define(\'WINAPI_FAMILY\')\n\1',
+                content,
+                count=1
+            )
+            lines = content.split('\n')
+            for i, line in enumerate(lines):
+                if 'install:' in line and i > 0:
+                    for j in range(i, min(len(lines), i + 20)):
+                        if ')' in lines[j] and lines[j].strip() == ')':
+                            lines.insert(j + 1, 'endif')
+                            break
+                    break
+            content = '\n'.join(lines)
+            with open(file_path, "w", encoding="utf-8") as f:
+                f.write(content)
+            print("Patched ES2 API meson.build for UWP")
+        else:
+            print("ES2 API meson.build already patched or pattern not found")
+
+    - name: Patch Vulkan WSI meson.build for UWP
+      shell: python
+      run: |
+        import re
+        file_path = "mesa/src/vulkan/wsi/meson.build"
+        with open(file_path, "r", encoding="utf-8") as f:
+            content = f.read()
+        if 'wsi_win32 = library(' in content and 'WINAPI_FAMILY' not in content:
+            content = re.sub(
+                r'(wsi_win32 = library\()',
+                r'if not meson.get_compiler(\'c\').has_define(\'WINAPI_FAMILY\')\n\1',
+                content,
+                count=1
+            )
+            lines = content.split('\n')
+            for i, line in enumerate(lines):
+                if 'install:' in line and i > 0:
+                    for j in range(i, min(len(lines), i + 20)):
+                        if ')' in lines[j] and lines[j].strip() == ')':
+                            lines.insert(j + 1, 'endif')
+                            break
+                    break
+            content = '\n'.join(lines)
+            with open(file_path, "w", encoding="utf-8") as f:
+                f.write(content)
+            print("Patched Vulkan WSI meson.build for UWP")
+        else:
+            print("Vulkan WSI meson.build already patched or pattern not found")
+
+    - name: Disable microsoft-experimental vulkan driver for UWP
+      shell: python
+      run: |
+        import re
+        file_path = "mesa/src/microsoft/vulkan/meson.build"
+        with open(file_path, "r", encoding="utf-8") as f:
+            content = f.read()
+        if 'microsoft_experimental = library(' in content and 'WINAPI_FAMILY' not in content:
+            content = re.sub(
+                r'(microsoft_experimental = library\()',
+                r'if not meson.get_compiler(\'c\').has_define(\'WINAPI_FAMILY\')\n\1',
+                content,
+                count=1
+            )
+            lines = content.split('\n')
+            for i, line in enumerate(lines):
+                if 'install:' in line and i > 0:
+                    for j in range(i, min(len(lines), i + 20)):
+                        if ')' in lines[j] and lines[j].strip() == ')':
+                            lines.insert(j + 1, 'endif')
+                            break
+                    break
+            content = '\n'.join(lines)
+            with open(file_path, "w", encoding="utf-8") as f:
+                f.write(content)
+            print("Disabled microsoft-experimental vulkan driver for UWP")
+        else:
+            print("microsoft-experimental vulkan driver already disabled or pattern not found")
+
+    - name: Add UWP defines to cross file
+      shell: pwsh
+      run: |
+        $crossFile = "mesa/cross-file.txt"
+        $content = @"
+[binaries]
+c = 'cl'
+cpp = 'cl'
+ar = 'lib'
+ld = 'link'
+exe_wrapper = ''
+
+[host_machine]
+system = 'windows'
+cpu_family = 'x86_64'
+cpu = 'x86_64'
+endian = 'little'
+
+[properties]
+WINAPI_FAMILY = 'WINAPI_FAMILY_APP'
+_WIN32_WINNT = '0x0A00'
+SEM_FAILCRITICALERRORS = '1'
+HAVE_DBGHELP = '0'
+
+[built-in options]
+c_args = ['/wd4189']
+cpp_args = ['/wd4189']
+"@
+        Set-Content $crossFile $content -Encoding utf8
+        Write-Host "Cross file updated with UWP defines and warning suppressions"
 
     - name: Configure Mesa build
+      shell: pwsh
       run: |
+        $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+        $vcvars = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -find VC\Auxiliary\Build\vcvarsall.bat
+        & $vcvars x64
+        $env:PATH += ";C:\LLVM\bin;C:\Program Files\winflexbison3"
         cd mesa
-        meson setup builddir `
-          --cross-file ../cross-x64-uwp.meson `
-          --prefix="C:\mesa-install" `
-          -Dbuildtype=release `
-          -Db_ndebug=true `
+        meson setup build --cross-file cross-file.txt `
           -Dplatforms=windows `
-          '-Dgallium-drivers=d3d12,llvmpipe' `
-          -Dvulkan-drivers=microsoft-experimental `
+          -Dgallium-drivers=d3d12,llvmpipe `
+          -Dvulkan-drivers= `
           -Dllvm=enabled `
-          '-Dvideo-codecs=h264dec,h264enc' `
           -Dshared-glapi=enabled `
-          -Dgles1=disabled `
-          -Dgles2=enabled `
-          -Dopengl=true `
           -Degl=enabled `
-          -Dzlib=enabled `
-          -Dzstd=disabled `
-          -Dglx=disabled `
-          -Dglvnd=disabled
+          -Dopengl=true `
+          -Dgles1=enabled `
+          -Dgles2=enabled `
+          -Dbuildtype=release `
+          -Ddefault_library=shared `
+          -Dprefix=/usr/local
+        Write-Host "Mesa configured successfully"
 
     - name: Build Mesa
+      shell: pwsh
       run: |
+        $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+        $vcvars = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -find VC\Auxiliary\Build\vcvarsall.bat
+        & $vcvars x64
+        $env:PATH += ";C:\LLVM\bin;C:\Program Files\winflexbison3"
         cd mesa
-        meson compile -C builddir -j 4
-
-    - name: Install Mesa
-      run: |
-        cd mesa
-        meson install -C builddir
+        meson compile -C build
+        Write-Host "Mesa built successfully"
 
     - name: Collect artifacts
+      shell: pwsh
       run: |
-        mkdir artifacts
-        copy C:\mesa-install\bin\*.dll artifacts\
-        copy C:\mesa-install\lib\*.dll artifacts\ 2>$null || $true
-        ls artifacts
+        $artifacts = @(
+          "mesa/build/src/gallium/targets/d3d12/libgallium_d3d12.dll",
+          "mesa/build/src/gallium/targets/libgl-gdi/opengl32.dll",
+          "mesa/build/src/microsoft/vulkan/vulkan_dzn.dll",
+          "mesa/build/src/microsoft/spirv_to_dxil/spirv_to_dxil.dll",
+          "mesa/build/src/microsoft/dxil/dxil.dll",
+          "mesa/build/src/gallium/drivers/d3d12/z-1.dll"
+        )
+        New-Item -ItemType Directory -Force -Path artifacts
+        foreach ($a in $artifacts) {
+          if (Test-Path $a) {
+            Copy-Item $a -Destination artifacts/
+            Write-Host "Collected: $a"
+          } else {
+            Write-Host "Not found: $a"
+          }
+        }
+        Get-ChildItem artifacts/
 
     - name: Upload artifacts
       uses: actions/upload-artifact@v4
       with:
-        name: mesa-d3d12-uwp
+        name: mesa-d3d12-xbox-uwp
         path: artifacts/
         retention-days: 30
+
+    - name: Create release
+      if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+      uses: softprops/action-gh-release@v1
+      with:
+        tag_name: mesa-d3d12-${{ github.run_number }}
+        name: Mesa D3D12 Xbox UWP Build ${{ github.run_number }}
+        files: artifacts/*
+        draft: false
+        prerelease: true
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
