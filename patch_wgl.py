@@ -64,23 +64,40 @@ endif
     new_link_with = 'link_with : libgallium_wgl_link_with' + (',' if has_trailing_comma else '')
     content = content[:link_with_start] + new_link_with + content[link_with_end:]
     
-    # Now wrap the entire shared_library call in a conditional
+    # Now wrap the ENTIRE block from shared_library to end of file in a conditional
     shared_lib_idx3 = content.find('libgallium_wgl = shared_library(', shared_lib_idx2)
     if shared_lib_idx3 != -1:
         content = content[:shared_lib_idx3] + "if not meson.get_compiler('c').has_define('WINAPI_FAMILY')\n" + content[shared_lib_idx3:]
         shared_lib_idx3 += len("if not meson.get_compiler('c').has_define('WINAPI_FAMILY')\n")
         
-        # Find the closing ) for the shared_library call and add endif after it
+        # Find the end of the shared_library call and all subsequent lines that use libgallium_wgl
         lines = content.split('\n')
         for i, line in enumerate(lines):
             if 'libgallium_wgl = shared_library(' in line:
                 paren_count = 0
+                shared_lib_end_line = -1
                 for j in range(i, len(lines)):
                     paren_count += lines[j].count('(')
                     paren_count -= lines[j].count(')')
                     if paren_count == 0 and j >= i:
-                        lines.insert(j + 1, 'endif')
+                        shared_lib_end_line = j
                         break
+                
+                if shared_lib_end_line != -1:
+                    # Find all subsequent non-empty lines that reference libgallium_wgl (not the link_with var)
+                    k = shared_lib_end_line + 1
+                    while k < len(lines):
+                        stripped = lines[k].strip()
+                        # Skip empty lines and comments
+                        if not stripped or stripped.startswith('#'):
+                            k += 1
+                            continue
+                        # Check if this line uses libgallium_wgl (but not the link_with variable)
+                        if 'libgallium_wgl' in lines[k] and 'libgallium_wgl_link_with' not in lines[k]:
+                            k += 1
+                        else:
+                            break
+                    lines.insert(k, 'endif')
                 break
         content = '\n'.join(lines)
     
