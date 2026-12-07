@@ -44,7 +44,7 @@ jobs:
     - name: Install Flex and Bison
       shell: pwsh
       run: |
-        choco install winflexbison3 --version 2.5.24 -y
+        choco install winflexbison3 -y
         $env:PATH += ";C:\Program Files\winflexbison3"
         Write-Host "Flex and Bison installed"
 
