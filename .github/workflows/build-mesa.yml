@@ -308,7 +308,7 @@ jobs:
         '                        break',
         '                if block_end != -1:',
         '                    lines.insert(block_end + 1, "#endif /* UWP_INCOMPATIBLE */\n")',
-        '                    lines[i] = lines[i].rstrip() + ' && (!defined(WINAPI_FAMILY) || WINAPI_FAMILY != WINAPI_FAMILY_APP)\n'',
+        '                    lines[i] = lines[i].rstrip() + '' && (!defined(WINAPI_FAMILY) || WINAPI_FAMILY != WINAPI_FAMILY_APP)\n'',
         '                    print(f"Patched WindowFromDC block at line {i+1}-{block_end+1}")',
         '                break',
         '',
