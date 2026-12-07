@@ -24,22 +24,22 @@ if "VS_FIXEDFILEINFO" in content and "WINAPI_FAMILY" not in content:
     
     # Try multiple possible patterns
     patterns = [
-        '#if defined(_WIN32) && !defined(_GAMING_XBOX)',
-        '#ifndef _GAMING_XBOX',
-        '#if !defined(_GAMING_XBOX)',
+        ('#if defined(_WIN32) && !defined(_GAMING_XBOX)', 
+         '#if defined(_WIN32) && !defined(_GAMING_XBOX) && (!defined(WINAPI_FAMILY) || WINAPI_FAMILY != WINAPI_FAMILY_APP)'),
+        ('#ifndef _GAMING_XBOX', 
+         '#if !defined(_GAMING_XBOX) && (!defined(WINAPI_FAMILY) || WINAPI_FAMILY != WINAPI_FAMILY_APP)'),
+        ('#if !defined(_GAMING_XBOX)', 
+         '#if !defined(_GAMING_XBOX) && (!defined(WINAPI_FAMILY) || WINAPI_FAMILY != WINAPI_FAMILY_APP)'),
     ]
     
     found = False
-    for pattern in patterns:
+    for pattern, replacement in patterns:
         idx_if = search_text.rfind(pattern)
         if idx_if != -1:
-            old_line = pattern
-            new_line = pattern + ' && (!defined(WINAPI_FAMILY) || WINAPI_FAMILY != WINAPI_FAMILY_APP)'
-            
             # Replace that specific occurrence
             before = content[:idx_if]
-            middle = content[idx_if:idx_if + len(old_line)].replace(old_line, new_line)
-            after = content[idx_if + len(old_line):]
+            middle = content[idx_if:idx_if + len(pattern)].replace(pattern, replacement)
+            after = content[idx_if + len(pattern):]
             content = before + middle + after
             
             with open(file_path, "w", encoding="utf-8") as f:
