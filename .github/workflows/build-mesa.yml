@@ -53,13 +53,11 @@ jobs:
         if (-not $llvmBin) {
           Write-Host "Installing LLVM via Chocolatey..."
           choco install llvm -y --force
-          # Find where chocolatey installed it
           $chocoPath = "$env:ChocolateyInstall\lib\llvm\tools\bin"
           if (Test-Path "$chocoPath\llvm-config.exe") {
             $llvmBin = $chocoPath
             Write-Host "Found LLVM at: $llvmBin"
           } else {
-            # Search for it
             $search = Get-ChildItem -Path "C:\" -Recurse -Filter "llvm-config.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
             if ($search) {
               $llvmBin = $search.Directory.FullName
@@ -72,11 +70,8 @@ jobs:
           throw "LLVM not found after installation"
         }
         
-        # Add to PATH for this session and future steps
         $env:Path = "$llvmBin;$env:Path"
         echo $llvmBin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-        
-        # Verify
         & "$llvmBin\llvm-config.exe" --version
 
     - name: Download Mesa source
@@ -122,7 +117,7 @@ jobs:
       shell: pwsh
       run: |
         cd mesa
-        $file = "src\\util\\u_debug_symbol.c"
+        $file = "src\util\u_debug_symbol.c"
         $content = Get-Content $file -Raw
         
         # Add #ifndef _GAMING_XBOX before SymInitialize dispatch
@@ -133,33 +128,33 @@ jobs:
         
         Set-Content $file $content -Encoding utf8
         Write-Host "Patched u_debug_symbol.c for UWP"
-    - name: Patch u_debug_symbol.c for UWP
-      run: |
-        $file = "mesa/src/util/u_debug_symbol.c"
-        $content = Get-Content $file -Raw
-        # Replace _GAMING_XBOX guards with HAVE_DBGHELP guards
-        $content = $content -replace '#ifndef _GAMING_XBOX', '#if HAVE_DBGHELP'
-        Set-Content $file $content -NoNewline
 
     - name: Patch dxil_validator.cpp for UWP
+      shell: pwsh
       run: |
-        $file = "mesa/src/microsoft/compiler/dxil_validator.cpp"
+        cd mesa
+        $file = "src\microsoft\compiler\dxil_validator.cpp"
         $content = Get-Content $file -Raw
+        
         # Add UWP guard to _GAMING_XBOX checks
-        $content = $content -replace '#ifndef _GAMING_XBOX', '#if !defined(_GAMING_XBOX) && (WINAPI_FAMILY != WINAPI_FAMILY_APP)'
-        $content = $content -replace '#ifndef _GAMING_XBOX_SCARLETT', '#if !defined(_GAMING_XBOX_SCARLETT) && (WINAPI_FAMILY != WINAPI_FAMILY_APP)'
-        Set-Content $file $content -NoNewline
+        $content = $content.Replace('#ifndef _GAMING_XBOX', '#if !defined(_GAMING_XBOX) && (WINAPI_FAMILY != WINAPI_FAMILY_APP)')
+        $content = $content.Replace('#ifndef _GAMING_XBOX_SCARLETT', '#if !defined(_GAMING_XBOX_SCARLETT) && (WINAPI_FAMILY != WINAPI_FAMILY_APP)')
+        
+        Set-Content $file $content -Encoding utf8
+        Write-Host "Patched dxil_validator.cpp for UWP"
 
     - name: Patch GDI winsys meson.build for UWP
+      shell: pwsh
       run: |
-        $file = "mesa/src/gallium/winsys/sw/gdi/meson.build"
+        cd mesa
+        $file = "src\gallium\winsys\sw\gdi\meson.build"
         $content = Get-Content $file -Raw
-        # Add condition to not build for UWP - wrap entire content in if/else
-        $new_content = "if not meson.get_compiler('c').has_define('WINAPI_FAMILY', prefix: '#define WINAPI_FAMILY WINAPI_FAMILY_APP')
-"
-        $content = $new_content + $content + "
-endif"
-        Set-Content $file $content -NoNewline
+        
+        # Wrap entire library build in condition to skip for UWP
+        $content = "if not meson.get_compiler('c').has_define('WINAPI_FAMILY', prefix: '#define WINAPI_FAMILY WINAPI_FAMILY_APP')\n" + $content + "\nendif"
+        
+        Set-Content $file $content -Encoding utf8
+        Write-Host "Patched GDI winsys meson.build for UWP"
 
     - name: Create cross-compilation file for UWP
       run: |
@@ -207,8 +202,7 @@ endif"
           -Dzlib=enabled `
           -Dzstd=disabled `
           -Dglx=disabled `
-          -Dglvnd=disabled `
-          -Dgallium-winsys-sw-gdi=disabled
+          -Dglvnd=disabled
 
     - name: Build Mesa
       run: |
