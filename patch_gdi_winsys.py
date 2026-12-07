@@ -1,7 +1,6 @@
 import re
 import os
 
-# The script runs from the mesa/ directory
 file_path = "src/gallium/winsys/sw/gdi/meson.build"
 if not os.path.exists(file_path):
     print(f"File not found: {file_path}")
@@ -12,9 +11,10 @@ with open(file_path, "r", encoding="utf-8") as f:
 
 # The actual pattern is libwsgdi = static_library(
 if 'libwsgdi = static_library(' in content and 'WINAPI_FAMILY' not in content:
+    # Use raw strings for the replacement
     content = re.sub(
         r'(libwsgdi = static_library\()',
-        r'if not meson.get_compiler(\'c\').has_define(\'WINAPI_FAMILY\')\n\1',
+        r"if not meson.get_compiler('c').has_define('WINAPI_FAMILY')\n\1",
         content,
         count=1
     )
