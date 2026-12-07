@@ -150,6 +150,20 @@ jobs:
         $content = $content -replace '#ifndef _GAMING_XBOX_SCARLETT', '#if !defined(_GAMING_XBOX_SCARLETT) && (WINAPI_FAMILY != WINAPI_FAMILY_APP)'
         Set-Content $file $content -NoNewline
 
+    - name: Patch GDI winsys meson.build for UWP
+      run: |
+        $file = "mesa/src/gallium/winsys/sw/gdi/meson.build"
+        $content = Get-Content $file -Raw
+        # Add condition to not build for UWP
+        $new_content = @"
+if meson.get_compiler('c').has_define('WINAPI_FAMILY_APP', prefix: '#define WINAPI_FAMILY WINAPI_FAMILY_APP')
+   # Don't build GDI winsys for UWP
+else
+"@
+        $content = $new_content + $content + "
+endif"
+        Set-Content $file $content -NoNewline
+
     - name: Create cross-compilation file for UWP
       run: |
         @'
