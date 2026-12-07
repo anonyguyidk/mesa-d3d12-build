@@ -18,15 +18,16 @@ if 'libgallium_wgl = shared_library(' in content and 'WINAPI_FAMILY' not in cont
         exit(1)
     
     # Find the link_with array within the shared_library call
-    link_with_pattern = r'(link_with\s*:\s*\[[^\]]*libwsgdi[^\]]*\])'
+    link_with_pattern = r'(link_with\s*:\s*\[[^\]]*libwsgdi[^\]]*\],?)'
     match = re.search(link_with_pattern, content[shared_lib_idx:], re.DOTALL)
     if not match:
         print("Could not find link_with with libwsgdi")
         exit(1)
     
-    link_with_start = shared_lib_idx + match.start()
-    link_with_end = shared_lib_idx + match.end()
     old_link_with = match.group(1)
+    
+    # Check if it has a trailing comma
+    has_trailing_comma = old_link_with.rstrip().endswith(',')
     
     # Create the conditional variable definition
     conditional_var = '''# UWP conditional link_with for libgallium_wgl
@@ -45,20 +46,29 @@ endif
     # Insert the conditional variable definition before the shared_library call
     content = content[:shared_lib_idx] + conditional_var + content[shared_lib_idx:]
     
-    # Update indices
-    shared_lib_idx += len(conditional_var)
-    link_with_start += len(conditional_var)
-    link_with_end += len(conditional_var)
+    # NOW find the link_with in the NEW content (after insertion)
+    shared_lib_idx2 = content.find('libgallium_wgl = shared_library(', shared_lib_idx + len(conditional_var))
+    if shared_lib_idx2 == -1:
+        print("Could not find shared_library call after insertion")
+        exit(1)
     
-    # Replace the link_with array with the variable reference (preserve trailing comma if present)
-    new_link_with = 'link_with : libgallium_wgl_link_with,'
+    match2 = re.search(link_with_pattern, content[shared_lib_idx2:], re.DOTALL)
+    if not match2:
+        print("Could not find link_with with libwsgdi after insertion")
+        exit(1)
+    
+    link_with_start = shared_lib_idx2 + match2.start()
+    link_with_end = shared_lib_idx2 + match2.end()
+    
+    # Replace the link_with array with the variable reference
+    new_link_with = 'link_with : libgallium_wgl_link_with' + (',' if has_trailing_comma else '')
     content = content[:link_with_start] + new_link_with + content[link_with_end:]
     
     # Now wrap the entire shared_library call in a conditional
-    shared_lib_idx2 = content.find('libgallium_wgl = shared_library(', shared_lib_idx)
-    if shared_lib_idx2 != -1:
-        content = content[:shared_lib_idx2] + "if not meson.get_compiler('c').has_define('WINAPI_FAMILY')\n" + content[shared_lib_idx2:]
-        shared_lib_idx2 += len("if not meson.get_compiler('c').has_define('WINAPI_FAMILY')\n")
+    shared_lib_idx3 = content.find('libgallium_wgl = shared_library(', shared_lib_idx2)
+    if shared_lib_idx3 != -1:
+        content = content[:shared_lib_idx3] + "if not meson.get_compiler('c').has_define('WINAPI_FAMILY')\n" + content[shared_lib_idx3:]
+        shared_lib_idx3 += len("if not meson.get_compiler('c').has_define('WINAPI_FAMILY')\n")
         
         # Find the closing ) for the shared_library call and add endif after it
         lines = content.split('\n')
