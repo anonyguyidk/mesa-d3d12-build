@@ -11,7 +11,26 @@ with open(file_path, "r", encoding="utf-8") as f:
 
 # The pattern is the libgallium_wgl = shared_library( call
 if 'libgallium_wgl = shared_library(' in content and 'WINAPI_FAMILY' not in content:
-    # Wrap the entire shared_library call in a conditional
+    # First, wrap the link_with array modification to conditionally remove libwsgdi
+    # Find the link_with section and modify it
+    link_with_pattern = r'(link_with\s*:\s*\[[^\]]*libwsgdi[^\]]*\])'
+    match = re.search(link_with_pattern, content, re.DOTALL)
+    if match:
+        old_link_with = match.group(1)
+        # Replace with conditional
+        new_link_with = '''if meson.get_compiler('c').has_define('WINAPI_FAMILY')
+    link_with : [
+      libgallium, libglsl, libmesa, libglapi_bridge, libglapi, libgalliumvl_stub,
+    ],
+else
+    link_with : [
+      libgallium, libglsl, libmesa, libwsgdi, libglapi_bridge, libglapi, libgalliumvl_stub,
+    ],
+endif'''
+        content = content.replace(old_link_with, new_link_with)
+        print("Patched WGL link_with for UWP")
+    
+    # Then wrap the entire shared_library call in a conditional
     content = re.sub(
         r'(libgallium_wgl = shared_library\()',
         r"if not meson.get_compiler('c').has_define('WINAPI_FAMILY')\n\1",
