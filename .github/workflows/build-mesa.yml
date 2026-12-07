@@ -141,6 +141,15 @@ jobs:
         $content = $content -replace '#ifndef _GAMING_XBOX', '#if HAVE_DBGHELP'
         Set-Content $file $content -NoNewline
 
+    - name: Patch dxil_validator.cpp for UWP
+      run: |
+        $file = "mesa/src/microsoft/compiler/dxil_validator.cpp"
+        $content = Get-Content $file -Raw
+        # Add UWP guard to _GAMING_XBOX checks
+        $content = $content -replace '#ifndef _GAMING_XBOX', '#if !defined(_GAMING_XBOX) && (WINAPI_FAMILY != WINAPI_FAMILY_APP)'
+        $content = $content -replace '#ifndef _GAMING_XBOX_SCARLETT', '#if !defined(_GAMING_XBOX_SCARLETT) && (WINAPI_FAMILY != WINAPI_FAMILY_APP)'
+        Set-Content $file $content -NoNewline
+
     - name: Create cross-compilation file for UWP
       run: |
         @'
