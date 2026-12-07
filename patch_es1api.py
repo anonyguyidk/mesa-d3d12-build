@@ -20,7 +20,7 @@ if 'libglesv1_cm = shared_library(' in content and 'WINAPI_FAMILY' not in conten
     content = content[:shared_lib_idx] + "if not meson.get_compiler('c').has_define('WINAPI_FAMILY')\n" + content[shared_lib_idx:]
     shared_lib_idx += len("if not meson.get_compiler('c').has_define('WINAPI_FAMILY')\n")
     
-    # Find the end of the shared_library call and all subsequent lines that use shared_glapi_lib
+    # Find the end of the shared_library call and all subsequent lines that use shared_glapi_lib or libglesv1_cm
     lines = content.split('\n')
     for i, line in enumerate(lines):
         if 'libglesv1_cm = shared_library(' in line:
@@ -40,8 +40,18 @@ if 'libglesv1_cm = shared_library(' in content and 'WINAPI_FAMILY' not in conten
                     if not stripped or stripped.startswith('#'):
                         k += 1
                         continue
+                    # Include pkg.generate, test blocks that reference libglesv1_cm or shared_glapi_lib
                     if 'shared_glapi_lib' in lines[k] or 'libglesv1_cm' in lines[k]:
                         k += 1
+                    elif 'if with_symbols_check' in lines[k]:
+                        # Include the entire test block
+                        k += 1
+                        # Find the endif for the test block
+                        while k < len(lines):
+                            if 'endif' in lines[k] and lines[k].strip() == 'endif':
+                                k += 1
+                                break
+                            k += 1
                     else:
                         break
                 lines.insert(k, 'endif')

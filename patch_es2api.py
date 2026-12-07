@@ -20,7 +20,7 @@ if 'libgles2 = shared_library(' in content and 'WINAPI_FAMILY' not in content:
     content = content[:shared_lib_idx] + "if not meson.get_compiler('c').has_define('WINAPI_FAMILY')\n" + content[shared_lib_idx:]
     shared_lib_idx += len("if not meson.get_compiler('c').has_define('WINAPI_FAMILY')\n")
     
-    # Find the end of the shared_library call and all subsequent lines that use shared_glapi_lib
+    # Find the end of the shared_library call and all subsequent lines that use shared_glapi_lib or libgles2
     lines = content.split('\n')
     for i, line in enumerate(lines):
         if 'libgles2 = shared_library(' in line:
@@ -42,6 +42,14 @@ if 'libgles2 = shared_library(' in content and 'WINAPI_FAMILY' not in content:
                         continue
                     if 'shared_glapi_lib' in lines[k] or 'libgles2' in lines[k]:
                         k += 1
+                    elif 'if with_symbols_check' in lines[k]:
+                        # Include the entire test block
+                        k += 1
+                        while k < len(lines):
+                            if 'endif' in lines[k] and lines[k].strip() == 'endif':
+                                k += 1
+                                break
+                            k += 1
                     else:
                         break
                 lines.insert(k, 'endif')
