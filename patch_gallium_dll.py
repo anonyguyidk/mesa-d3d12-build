@@ -1,23 +1,22 @@
 import os
 
-# Add a d3d12.dll shared library target to gallium/meson.build
 file_path = "src/gallium/meson.build"
 with open(file_path, "r", encoding="utf-8") as f:
     content = f.read()
 
 if 'd3d12_uwp_dll' not in content:
-    # Add at end of file
+    # Use only variables that are always defined
     dll_target = '''
 
-# Custom D3D12 UWP DLL target
+# Custom D3D12 UWP DLL target - use only always-defined variables
 if with_gallium_d3d12 and with_platform_windows
 d3d12_uwp_dll = shared_library(
   'd3d12_uwp',
   [],
   include_directories : [inc_include, inc_src, inc_gallium, inc_gallium_aux, inc_gallium_drivers, inc_util],
   link_whole : [libd3d12],
-  link_with : [libmesa, libgallium, libglapi, libpipe_loader_static, libws_null, libwsgdi, libwsw],
-  dependencies : [dep_dxheaders, idep_nir, idep_mesautil, idep_libdxil_compiler, dep_thread, dep_libdrm],
+  link_with : [libmesa, libgallium, libglapi, libpipe_loader_static, libws_null, libwsw],
+  dependencies : [dep_dxheaders, idep_nir, idep_mesautil, idep_libdxil_compiler, dep_thread],
   name_prefix : '',
   name_suffix : 'dll',
   install : true,
