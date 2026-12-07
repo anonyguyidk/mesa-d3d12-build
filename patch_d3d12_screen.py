@@ -4,18 +4,33 @@ file_path = "src/gallium/drivers/d3d12/d3d12_screen.cpp"
 with open(file_path, "r", encoding="utf-8") as f:
     content = f.read()
 
-# Patch 1: Wrap WindowFromDC block with UWP check
-# Find the specific #if condition and add UWP exclusion
-old_pattern1 = r'#if defined\(_WIN32\) && !defined\(_GAMING_XBOX\) && defined\(HAVE_GALLIUM_D3D12_GRAPHICS\)'
-new_pattern1 = '#if defined(_WIN32) && !defined(_GAMING_XBOX) && defined(HAVE_GALLIUM_D3D12_GRAPHICS) && (!defined(WINAPI_FAMILY) || WINAPI_FAMILY != WINAPI_FAMILY_APP)'
-content = re.sub(old_pattern1, new_pattern1, content)
+# Replace all !defined(_GAMING_XBOX) / #ifndef _GAMING_XBOX with UWP-aware guards
+# Pattern: #ifndef _GAMING_XBOX -> #if !defined(_GAMING_XBOX) && (!defined(WINAPI_FAMILY) || WINAPI_FAMILY != WINAPI_FAMILY_APP)
+content = content.replace(
+    '#ifndef _GAMING_XBOX',
+    '#if !defined(_GAMING_XBOX) && (!defined(WINAPI_FAMILY) || WINAPI_FAMILY != WINAPI_FAMILY_APP)'
+)
 
-# Patch 2: Wrap SHGetKnownFolderPath block with UWP check
-# Find the debug block with SHGetKnownFolderPath
-old_pattern2 = r'(if \(d3d12_debug & D3D12_DEBUG_PIX\)\s*\{[^}]*SHGetKnownFolderPath[^}]*\})'
-new_pattern2 = r'#if !defined(WINAPI_FAMILY) || WINAPI_FAMILY != WINAPI_FAMILY_APP\n\1\n#endif /* UWP_INCOMPATIBLE */'
-content = re.sub(old_pattern2, new_pattern2, content, flags=re.DOTALL)
+# Pattern: !defined(_GAMING_XBOX) in #if lines -> add UWP check
+content = content.replace(
+    '#if defined(_WIN32) && !defined(_GAMING_XBOX) && defined(HAVE_GALLIUM_D3D12_GRAPHICS)',
+    '#if defined(_WIN32) && !defined(_GAMING_XBOX) && defined(HAVE_GALLIUM_D3D12_GRAPHICS) && (!defined(WINAPI_FAMILY) || WINAPI_FAMILY != WINAPI_FAMILY_APP)'
+)
+content = content.replace(
+    '#if defined(_WIN32) && defined(_WIN64) && !defined(_GAMING_XBOX)',
+    '#if defined(_WIN32) && defined(_WIN64) && !defined(_GAMING_XBOX) && (!defined(WINAPI_FAMILY) || WINAPI_FAMILY != WINAPI_FAMILY_APP)'
+)
+
+# Fix #endif comments that reference _GAMING_XBOX to match
+content = content.replace(
+    '#endif /* _GAMING_XBOX */',
+    '#endif /* !_GAMING_XBOX && !UWP */'
+)
+content = content.replace(
+    '#endif /* !_GAMING_XBOX */',
+    '#endif /* !_GAMING_XBOX && !UWP */'
+)
 
 with open(file_path, "w", encoding="utf-8") as f:
     f.write(content)
-print("Patched d3d12_screen.cpp for UWP")
+print("Patched d3d12_screen.cpp for UWP - all _GAMING_XBOX guards now exclude UWP")
