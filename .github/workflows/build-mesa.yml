@@ -28,7 +28,7 @@ jobs:
         architecture: "x64"
 
     - name: Install Meson and Ninja
-      run: pip install meson ninja
+      run: pip install meson ninja mako packaging pyyaml
 
     - name: Configure MSVC compiler
       shell: pwsh
