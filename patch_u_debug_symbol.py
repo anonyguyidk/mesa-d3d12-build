@@ -7,12 +7,16 @@
 # parts with _GAMING_XBOX; we add the same guard around the Windows-only
 # DbgHelp implementation.
 import os
+import glob
 
-file_path = "mesa/src/util/u_debug_symbol.c"
-
-if not os.path.exists(file_path):
-    print(f"File not found: {file_path}")
+# Find the u_debug_symbol.c file (mesa version in path may vary)
+matches = glob.glob("mesa*/src/util/u_debug_symbol.c")
+if not matches:
+    print("File not found: mesa*/src/util/u_debug_symbol.c")
     exit(1)
+
+file_path = matches[0]
+print(f"Found: {file_path}")
 
 with open(file_path, "r", encoding="utf-8") as f:
     content = f.read()
