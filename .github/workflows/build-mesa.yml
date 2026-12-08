@@ -113,7 +113,7 @@ jobs:
         Copy-Item "patch_apply_uwp.py" "mesa/patch_apply_uwp.py"
         Copy-Item "patch_wgl_uwp.py" "mesa/patch_wgl_uwp.py"
         Copy-Item "patch_dzn_uwp.py" "mesa/patch_dzn_uwp.py"
-        Copy-Item "create_native_file.py" "mesa/create_native_file.py"
+        Copy-Item "create_cross_file.py" "mesa/create_cross_file.py"
         Write-Host "Copied patch scripts"
 
     - name: Apply upstream Mesa UWP port
@@ -172,15 +172,15 @@ jobs:
                 f.write(content)
             print(f"Removed /we flags from {file_path}")
 
-    - name: Create native file
+    - name: Create cross file
       shell: pwsh
       run: |
         cd mesa
         # The C++/WinRT headers are needed by the upstream UWP port's
         # src/util/uwp_util.cpp.
         $winrtInc = (Resolve-Path "..\winrt-include").Path
-        python create_native_file.py $winrtInc
-        Get-Content native-file.txt
+        python create_cross_file.py $winrtInc
+        Get-Content cross-file.txt
 
     - name: Configure Mesa build (UWP subsystem)
       shell: pwsh
@@ -195,12 +195,19 @@ jobs:
         }
         $env:PATH += ";C:\Program Files\winflexbison3"
         cd mesa
-        # The native file selects the UWP subsystem:
+        # The CROSS file selects the UWP subsystem:
         #   [host_machine] system = 'windows', subsystem = 'uwp'
         # which makes the Meson UWP fork link with /APPCONTAINER, use
         # WindowsApp.lib and inject /DWINAPI_FAMILY=WINAPI_FAMILY_APP.
         # /D_XBOX_UWP is the marker macro used by the upstream Mesa UWP port.
-        meson setup build --native-file native-file.txt `
+        #
+        # It MUST be a cross file: Meson only reads the [host_machine] section
+        # of a cross file, a native file's [host_machine] is silently ignored
+        # (see mesonbuild/environment.py). With a native file is_uwp() stayed
+        # false, so the build linked the desktop winlibs while still compiling
+        # with WINAPI_FAMILY=APP, which produced the unresolved
+        # __imp_VirtualAllocFromApp link error.
+        meson setup build --cross-file cross-file.txt `
           -Dplatforms=windows `
           '-Dgallium-drivers=d3d12' `
           '-Dvulkan-drivers=microsoft-experimental' `
