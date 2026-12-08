@@ -201,32 +201,19 @@ def apply_with_python(patch_path, mesa_root):
     return applied
 
 
-# Try a plain apply first; if it fails because parts are already applied,
-# fall back to a 3-way merge and finally to the built-in applier.
-check = subprocess.run(
-    ["git", "apply", "--check", os.path.abspath(patch_path)],
-    cwd=mesa_root, capture_output=True, text=True,
-)
-if check.returncode == 0:
-    subprocess.run(
-        ["git", "apply", os.path.abspath(patch_path)],
-        cwd=mesa_root, check=True,
-    )
-    print("Upstream UWP port applied cleanly (git apply)")
-else:
-    print("git apply --check failed:")
-    print(check.stderr.strip()[:2000])
-    merge = subprocess.run(
-        ["git", "apply", "--3way", os.path.abspath(patch_path)],
-        cwd=mesa_root, capture_output=True, text=True,
-    )
-    if merge.returncode == 0:
-        print("Upstream UWP port applied (git apply --3way)")
-    else:
-        print("git apply --3way failed:")
-        print(merge.stderr.strip()[:2000])
-        print("Falling back to the built-in applier")
-        apply_with_python(patch_path, mesa_root)
+# Use the built-in applier. git apply is not used here because its behaviour
+# depends heavily on the surrounding git state:
+#
+#   * it resolves paths against the repository root, so in CI (where the Mesa
+#     tree is an untracked subdirectory of the checkout's repository) it
+#     reports success while changing nothing at all
+#   * the Windows git build rejects the empty-file entry in the upstream
+#     patch, while the Linux build accepts it
+#
+# The built-in applier only needs the hunks to match, which they do exactly
+# because the patch was generated against stock Mesa 26.2.0. It produces a
+# byte-identical tree to git apply (verified with diff -r over all 63 files).
+apply_with_python(patch_path, mesa_root)
 
 # The upstream patch only adds the `uwp` project option usage
 # (with_uwp = get_option('uwp')); the option itself has to exist in
@@ -259,16 +246,18 @@ else:
 # _XBOX_UWP guards, otherwise the build would silently fall back to the
 # desktop code paths.
 checks = [
-    (os.path.join(mesa_root, "src/gallium/winsys/uwp/gdi_uwp.cpp"), "UWP GDI shim"),
-    (os.path.join(mesa_root, "src/util/uwp_util.cpp"), "WinRT helper"),
-    (os.path.join(mesa_root, "src/gallium/drivers/d3d12/d3d12_screen.cpp"), "d3d12_screen.cpp"),
+    (os.path.join(mesa_root, "src", "gallium", "winsys", "uwp", "gdi_uwp.cpp"),
+     "UWP GDI shim"),
+    (os.path.join(mesa_root, "src", "util", "uwp_util.cpp"), "WinRT helper"),
+    (os.path.join(mesa_root, "src", "gallium", "drivers", "d3d12",
+                  "d3d12_screen.cpp"), "d3d12_screen.cpp"),
 ]
 for path, label in checks:
     if not os.path.isfile(path):
         fail(f"verification failed: {label} is missing ({path})")
 
-with open(os.path.join(mesa_root, "src/gallium/drivers/d3d12/d3d12_screen.cpp"),
-          "r", encoding="utf-8") as f:
+with open(os.path.join(mesa_root, "src", "gallium", "drivers", "d3d12",
+                       "d3d12_screen.cpp"), "r", encoding="utf-8") as f:
     if "_XBOX_UWP" not in f.read():
         fail("verification failed: the _XBOX_UWP guards are missing from d3d12_screen.cpp")
 
