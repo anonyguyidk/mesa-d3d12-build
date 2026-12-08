@@ -33,6 +33,12 @@ base_args = [
     "/D_WIN32_WINNT=0x0A00",
     "/DSEM_FAILCRITICALERRORS=1",
     "/DHAVE_DBGHELP=0",
+    # The C++/WinRT headers (winrt/base.h) include <experimental/coroutine>,
+    # which recent MSVC toolchains reject with
+    #   error STL1011: The /await compiler option, <experimental/coroutine>,
+    #   ... are deprecated by Microsoft and will be REMOVED SOON.
+    # The diagnostic names this macro as the way to suppress it.
+    "/D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS",
 ]
 
 if winrt_include:
