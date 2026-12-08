@@ -80,6 +80,20 @@ def meson_array(items):
     return "[" + ", ".join(f"'{item}'" for item in items) + "]"
 
 
+# /APPCONTAINER marks the produced image as an AppContainer (UWP) binary:
+# it sets IMAGE_DLLCHARACTERISTICS_APPCONTAINER (0x1000) in the PE header
+# and makes the loader enforce the app-container restrictions.
+#
+# The Meson UWP fork adds it in the *Ninja* backend only
+# (mesonbuild/backend/ninjabackend.py:3637-3639).  The VS backend does not,
+# so when building with --backend=vs the flag has to be passed explicitly
+# through the link args.  Without it the DLLs load on the desktop but are
+# rejected by the UWP host.
+link_args = [
+    "/APPCONTAINER",
+]
+
+
 cross_file_content = f"""[binaries]
 c = 'cl'
 cpp = 'cl'
@@ -96,6 +110,8 @@ endian = 'little'
 [built-in options]
 c_args = {meson_array(base_args)}
 cpp_args = {meson_array(base_args)}
+c_link_args = {meson_array(link_args)}
+cpp_link_args = {meson_array(link_args)}
 """
 
 with open("cross-file.txt", "w", encoding="utf-8") as f:
